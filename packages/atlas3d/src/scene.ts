@@ -6,7 +6,7 @@ import {
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { AtlasImaCount, AtlasKind, AtlasMode, AtlasRelation } from './contract.ts';
-import { globeRadius, zoomIntent } from './layout.ts';
+import { globeRadius, sceneKey, zoomIntent } from './layout.ts';
 import type { AtlasLayout, ScenePoint, Vec3 } from './layout.ts';
 
 const ink = {
@@ -174,6 +174,7 @@ export function createScene(surface: HTMLElement, callbacks: SceneCallbacks) {
   let tilePoints: RenderPoint[] = [];
   let imaCounts: ReadonlyMap<string, AtlasImaCount> | undefined;
   let mapExtent: AtlasLayout['mapExtent'];
+  let treeExtent: AtlasLayout['treeExtent'];
   let points: RenderPoint[] = [];
   let selected: string | null = null;
   let mode: AtlasMode | undefined;
@@ -214,16 +215,17 @@ export function createScene(surface: HTMLElement, callbacks: SceneCallbacks) {
   }
 
   function placeLabels() {
-    const priority = (point: RenderPoint) => point.node.id === selected ? 0 : point.role === 'scope' ? 1
-      : imaCounts?.has(point.node.id) ? 2 : 3;
+    const priority = (point: RenderPoint) => sceneKey(point) === selected ? 0 : point.role === 'scope' ? 1
+      : point.zoomable || imaCounts?.has(point.node.id) ? 2 : 3;
     const horizontalGap = mode === 'map' ? (width < 560 ? 66 : 95) : 98;
+    const verticalGap = treeExtent ? Math.min(27, height * 0.072) : 40;
     const shown: RenderPoint[] = [];
     for (const point of [...points].sort((a, b) => priority(a) - priority(b))) {
       if (!point.label) continue;
-      const labelX = Math.max(42, Math.min(width - 42, point.x));
+      const labelX = treeExtent ? Math.max(8, Math.min(width - 84, point.x)) : Math.max(42, Math.min(width - 42, point.x));
       const labelY = Math.max(10, Math.min(height - 43, point.y));
-      const open = point.onscreen && (priority(point) < 2 || shown.length < 12
-        && !shown.some(other => Math.abs(other.x - point.x) < horizontalGap && Math.abs(other.y - point.y) < 40));
+      const open = point.onscreen && (priority(point) < 2 || shown.length < (treeExtent ? 30 : 12)
+        && !shown.some(other => Math.abs(other.x - point.x) < horizontalGap && Math.abs(other.y - point.y) < verticalGap));
       const badge = point.onscreen && !open && Boolean(imaCounts?.has(point.node.id));
       point.label.dataset.visible = String(open);
       point.label.dataset.badgeOnly = String(badge);
@@ -266,7 +268,7 @@ export function createScene(surface: HTMLElement, callbacks: SceneCallbacks) {
     let nearest: RenderPoint | undefined;
     let distance = limit ** 2;
     for (const point of points) {
-      if (!point.onscreen || forZoom && point.role !== 'child') continue;
+      if (!point.onscreen || forZoom && !(point.zoomable ?? point.role === 'child')) continue;
       const delta = (point.x - x) ** 2 + (point.y - y) ** 2;
       if (delta < distance) { distance = delta; nearest = point; }
     }
@@ -328,7 +330,8 @@ export function createScene(surface: HTMLElement, callbacks: SceneCallbacks) {
     if (!hasLayout || flight || programmatic || zoomLocked || Math.abs(distance - before) < 0.002) return;
     project();
     const [x, y] = aim || [width / 2, height / 2];
-    const target = aimedId || closest(x, y, Math.min(width, height) * 0.57, true)?.node.id || null;
+    const point = closest(x, y, Math.min(width, height) * 0.57, true);
+    const target = aimedId || (point ? sceneKey(point) : null);
     const intent = zoomIntent(distance / zoomBaseline, target, hasParent);
     if (intent) {
       if (intent === 'open' && target === selected) {
@@ -350,7 +353,8 @@ export function createScene(surface: HTMLElement, callbacks: SceneCallbacks) {
     aim = cursorAt(event);
     project();
     const cell = cellAt(...aim);
-    aimedId = cell?.role === 'child' ? cell.node.id : closest(...aim, Math.min(width, height) * 0.24, true)?.node.id || null;
+    const point = cell?.role === 'child' ? cell : closest(...aim, Math.min(width, height) * 0.24, true);
+    aimedId = point ? sceneKey(point) : null;
   }
   const zoomBy = (scale: number) => {
     if (flight) return;
@@ -363,7 +367,7 @@ export function createScene(surface: HTMLElement, callbacks: SceneCallbacks) {
     if (!label) return;
     event.preventDefault();
     trackWheel(event);
-    if (label.dataset.scope === 'false' && label.dataset.nodeId) aimedId = label.dataset.nodeId;
+    if (label.dataset.scope === 'false' && label.dataset.nodeKey) aimedId = label.dataset.nodeKey;
     const units = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1);
     zoomBy(Math.exp(Math.max(-1000, Math.min(1000, units)) * 0.00185));
   };
@@ -381,7 +385,7 @@ export function createScene(surface: HTMLElement, callbacks: SceneCallbacks) {
     if (event.pointerId !== id || Math.hypot(event.clientX - x, event.clientY - y) > 5 || flight) return;
     const [localX, localY] = cursorAt(event);
     const hit = cellAt(localX, localY) || closest(localX, localY, event.pointerType === 'touch' ? 24 : 16, false);
-    if (hit) callbacks.onPick(hit.node.id);
+    if (hit) callbacks.onPick(sceneKey(hit));
   };
   const lost = (event: Event) => { event.preventDefault(); callbacks.onFailure(); };
   controls.addEventListener('change', cameraChanged);
@@ -402,6 +406,8 @@ export function createScene(surface: HTMLElement, callbacks: SceneCallbacks) {
     const next = mapExtent
       ? Math.max(8.8, mapExtent.width / (2 * tangent * camera.aspect * 0.83),
         mapExtent.depth * mapViewVector.y / (2 * tangent * 0.73)) + mapExtent.depth * mapViewVector.z / 2
+      : treeExtent ? Math.max(9.2, treeExtent.width / (2 * tangent * camera.aspect * 0.78),
+        treeExtent.height / (2 * tangent * 0.84))
       : homeUnit * Math.max(1, Math.min(1.85, 0.9 / camera.aspect));
     const scale = next / homeDistance;
     homeDistance = next;
@@ -430,9 +436,10 @@ export function createScene(surface: HTMLElement, callbacks: SceneCallbacks) {
   resize();
 
   function focus(animate: boolean, overview = false) {
-    const point = selected && !overview ? points.find(candidate => candidate.node.id === selected) : undefined;
+    const point = selected && !overview ? points.find(candidate => sceneKey(candidate) === selected) : undefined;
     const focusOnCell = point && !(mode === 'map' && point.role === 'scope');
     const target = focusOnCell ? point.world.clone() : homeTarget.clone();
+    if (treeExtent && point?.role === 'scope') target.x += 1.1;
     const direction = mode === 'globe' && point ? target.clone().normalize() : mode === 'map' ? mapViewVector : viewVector;
     const distance = homeDistance * (focusOnCell ? point.role === 'scope' ? 0.88 : 0.78 : 1);
     const to = direction.clone().multiplyScalar(distance).add(target);
@@ -470,30 +477,32 @@ export function createScene(surface: HTMLElement, callbacks: SceneCallbacks) {
       aimedId = null;
       selected = id;
       const switchMode = mode !== nextMode;
-      const resizeMap = mapExtent?.width !== layout.mapExtent?.width || mapExtent?.depth !== layout.mapExtent?.depth;
+      const resized = mapExtent?.width !== layout.mapExtent?.width || mapExtent?.depth !== layout.mapExtent?.depth
+        || treeExtent?.width !== layout.treeExtent?.width || treeExtent?.height !== layout.treeExtent?.height;
       mapExtent = layout.mapExtent;
+      treeExtent = layout.treeExtent;
       if (switchMode) {
         dispose(guide);
         if (nextMode === 'globe') guide.add(globeGuide());
         if (nextMode === 'universe') guide.add(universeGuide());
-        stars.visible = nextMode === 'tree' || nextMode === 'universe';
         mode = nextMode;
         controls.maxPolarAngle = mode === 'map' ? Math.PI * 0.46 : Math.PI;
       }
-      if (switchMode || resizeMap) resize();
+      stars.visible = nextMode === 'universe' || nextMode === 'tree' && !treeExtent;
+      if (switchMode || resized) resize();
       homeTarget.set(...(layout.home || [0, 0, 0]));
       dispose(graph);
-      if (layout.lines.length) graph.add(lineMesh(layout.lines, nextMode === 'tree' ? '#73a5c5' : '#819cc1', 0.52));
+      if (layout.lines.length) graph.add(lineMesh(layout.lines, nextMode === 'tree' ? '#80c0d6' : '#819cc1', treeExtent ? 0.72 : 0.52));
       points = layout.points.map(point => ({
         ...point, world: new Vector3(...point.position), x: 0, y: 0, onscreen: false,
-        label: labels.get(point.node.id) || null,
+        label: labels.get(sceneKey(point)) || null,
       }));
       drawCells();
       if (points.length) {
         const markers = new InstancedMesh(new OctahedronGeometry(1, 0), new MeshStandardMaterial({ roughness: 0.46, metalness: 0.13 }), points.length);
         const model = new Object3D();
         points.forEach((point, index) => {
-          const active = point.node.id === id;
+          const active = sceneKey(point) === id;
           const scale = active ? 0.19 : point.node.kind === 'mineral' || point.node.kind === 'variety' ? 0.087 : 0.117;
           model.position.copy(point.world);
           model.scale.setScalar(scale);
@@ -514,7 +523,7 @@ export function createScene(surface: HTMLElement, callbacks: SceneCallbacks) {
     },
     setRelations(relations: AtlasRelation[]) {
       dispose(systems);
-      const from = points.find(point => point.node.id === selected)?.world;
+      const from = points.find(point => sceneKey(point) === selected)?.world;
       if (!from || !relations.length) { invalidate(); return; }
       const normal = mode === 'globe' ? from.clone().normalize() : mode === 'map' ? new Vector3(0, 1, 0) : new Vector3(0, 0, 1);
       const along = new Vector3(0, 1, 0).cross(normal).normalize();

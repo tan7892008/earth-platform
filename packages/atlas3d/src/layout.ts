@@ -8,7 +8,21 @@ export interface ScenePoint {
   node: AtlasNode;
   position: Vec3;
   role: 'scope' | 'child';
+  key?: string;
+  treeParent?: string;
+  zoomable?: boolean;
   cell?: { width: number; depth: number; height: number };
+}
+
+export function sceneKey(point: ScenePoint) {
+  return point.key ?? point.node.id;
+}
+
+export interface StrunzTreeSegment {
+  key: string;
+  parentKey: string | null;
+  depth: number;
+  node: AtlasNode;
 }
 
 export interface AtlasLayout {
@@ -16,6 +30,46 @@ export interface AtlasLayout {
   lines: [Vec3, Vec3][];
   home?: Vec3;
   mapExtent?: { width: number; depth: number };
+  treeExtent?: { width: number; height: number };
+}
+
+export function layoutStrunzTree(segments: readonly StrunzTreeSegment[], selected: string | null): AtlasLayout {
+  const byParent = new Map<string | null, StrunzTreeSegment[]>();
+  for (const segment of segments) {
+    const bucket = byParent.get(segment.parentKey);
+    if (bucket) bucket.push(segment);
+    else byParent.set(segment.parentKey, [segment]);
+  }
+  const points: ScenePoint[] = [];
+  const lines: AtlasLayout['lines'] = [];
+  const trunk: Vec3 = [-4.0, 0.2, 0];
+  function branch(parent: ScenePoint | null) {
+    const siblings = byParent.get(parent ? sceneKey(parent) : null) || [];
+    for (const [index, segment] of siblings.entries()) {
+      const centreY = parent ? Math.max(-1.35, Math.min(1.35, parent.position[1] * 0.5)) : 0;
+      const x = -1.55 + segment.depth * 2.75;
+      const y = centreY + ((siblings.length - 1) / 2 - index) * 0.76;
+      const z = parent ? segment.depth * 0.24 + (index % 3 - 1) * 0.16 : 0;
+      const point: ScenePoint = {
+        node: segment.node, key: segment.key, position: [x, y, z],
+        treeParent: parent?.node.id || (segment.node.kind === 'class' ? '@tree-root' : undefined),
+        role: segment.key === selected && segment.node.childCount > 0 ? 'scope' : 'child',
+        zoomable: segment.parentKey === selected || segment.key === selected && segment.node.childCount === 0,
+      };
+      points.push(point);
+      if (parent || segment.node.kind === 'class') lines.push([parent?.position || trunk, point.position]);
+      branch(point);
+    }
+  }
+  branch(null);
+  const right = Math.max(-1.55, ...points.map(point => point.position[0]));
+  const top = Math.max(0, ...points.map(point => point.position[1]));
+  const bottom = Math.min(0, ...points.map(point => point.position[1]));
+  return {
+    points, lines,
+    home: [(trunk[0] + right) / 2, (top + bottom) / 2, 0],
+    treeExtent: { width: right - trunk[0] + 2.8, height: top - bottom + 1.05 },
+  };
 }
 
 function mapLayout(scope: AtlasNode[], entries: AtlasNode[]): AtlasLayout {

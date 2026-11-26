@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AtlasNode } from '../packages/atlas3d/src/contract.ts';
-import { layoutAtlas, zoomIntent } from '../packages/atlas3d/src/layout.ts';
+import { layoutAtlas, layoutStrunzTree, zoomIntent } from '../packages/atlas3d/src/layout.ts';
 
 const node: AtlasNode = { id: 'exampleite', name: 'Exampleite', kind: 'mineral', slot: 49, siblings: 100, childCount: 0 };
 
@@ -40,4 +40,24 @@ test('zoom exposes one deeper level near a target and ascends only beyond the ou
   assert.equal(zoomIntent(1.15, 'exampleite', true), null);
   assert.equal(zoomIntent(1.6, null, true), 'up');
   assert.equal(zoomIntent(1.6, null, false), null);
+});
+
+test('the Strunz tree connects each level to its parent while keeping all classes at the trunk', () => {
+  const classes = Array.from({ length: 10 }, (_, slot) => ({
+    ...node, id: 'class-' + slot, kind: 'class' as const, slot, siblings: 10,
+  }));
+  const segments = [
+    ...classes.map(item => ({ key: item.id, node: item, parentKey: null, depth: 0 })),
+    { key: 'division', node: { ...node, id: 'division', kind: 'division' as const }, parentKey: 'class-2', depth: 1 },
+    { key: 'subdivision', node: { ...node, id: 'subdivision', kind: 'subdivision' as const }, parentKey: 'division', depth: 2 },
+    { key: 'group', node: { ...node, id: 'group', kind: 'group' as const }, parentKey: 'subdivision', depth: 3 },
+    { key: node.id, node, parentKey: 'group', depth: 4 },
+  ];
+  const layout = layoutStrunzTree(segments, node.id);
+  assert.equal(layout.points.filter(point => point.node.kind === 'class').length, 10);
+  const group = layout.points.find(point => point.node.id === 'group')!;
+  const mineral = layout.points.find(point => point.node.id === node.id)!;
+  assert.ok(mineral.position[0] > group.position[0]);
+  assert.ok(layout.lines.some(([start, end]) => start === group.position && end === mineral.position));
+  assert.equal(layout.lines.length, segments.length);
 });

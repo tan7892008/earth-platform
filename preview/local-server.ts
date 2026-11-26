@@ -19,6 +19,7 @@ const previewOperations = {
   members: ['locale', 'layer', 'id', 'system', 'offset'],
   'ima-groups': ['locale', 'q'],
   'ima-coverage': ['locale', 'group', 'nodes'],
+  'strunz-tree': ['locale', 'parent', 'group', 'around', 'offset'],
 } as const;
 
 function origin(value?: string): URL | undefined {
@@ -93,6 +94,7 @@ export function atlasMiddleware(provider: AtlasDataProvider | undefined) {
       const id = q.get('id');
       const system = q.get('system');
       const group = q.get('group');
+      const around = q.get('around');
       const visible = q.get('nodes')?.split('/') || [];
       const parent = q.get('parent');
       const rawOffset = q.get('offset') || '0';
@@ -104,7 +106,8 @@ export function atlasMiddleware(provider: AtlasDataProvider | undefined) {
         || (params.includes('layer') && layer !== 'strunz' && layer !== 'ima')
         || (params.includes('id') && !isId(id))
         || (params.includes('system') && !isId(system))
-        || (params.includes('group') && !isId(group))
+        || ((operation === 'ima-coverage' || group !== null) && !isId(group))
+        || (around !== null && !isId(around))
         || visible.length > atlasImaCoverageLimit || visible.some(part => !isId(part))
         || (parent !== null && !isId(parent))
         || !/^\d{1,6}$/.test(rawOffset) || query.length > 160
@@ -124,6 +127,9 @@ export function atlasMiddleware(provider: AtlasDataProvider | undefined) {
         case 'members': reply(200, await provider.getRelationMembers!(context, id!, system!, offset, signal)); break;
         case 'ima-groups': reply(200, await provider.searchImaGroups!(locale, query, signal)); break;
         case 'ima-coverage': reply(200, await provider.getImaCoverage!(locale, group!, visible, signal)); break;
+        case 'strunz-tree': reply(200, await provider.getStrunzTreeChildren!(locale, {
+          parentId: parent, groupId: group ?? undefined, aroundId: around ?? undefined, offset,
+        }, signal)); break;
       }
     }
     void run().catch(() => { if (!abort.signal.aborted) reply(500, { error: 'catalog-request' }); });

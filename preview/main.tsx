@@ -22,7 +22,7 @@ function Preview() {
     document.documentElement.lang = locale;
     try { localStorage.setItem(languageKey, locale); } catch { /* Session language is still active. */ }
   }, [locale]);
-  return <Atlas provider={previewProvider} locale={locale} onLocaleChange={setLocale} />;
+  return <Atlas provider={previewProvider} locale={locale} onLocaleChange={setLocale} initialMode="tree" />;
 }
 
 createRoot(document.getElementById('root')!).render(<Preview />);

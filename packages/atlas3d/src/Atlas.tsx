@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { atlasLocales, atlasModes, atlasName } from './contract.ts';
+import { atlasLocales, atlasModes, atlasName, isAtlasImaKind } from './contract.ts';
 import type {
   AtlasContext, AtlasDataProvider, AtlasDetail, AtlasLocale, AtlasMode, AtlasNode, AtlasOverview, AtlasPage, AtlasRelation,
 } from './contract.ts';
@@ -10,6 +10,9 @@ import { ImaPicker, MineralAddresses, useImaCoverage } from './AtlasIma.tsx';
 import type { ImaSelection } from './AtlasIma.tsx';
 import { AtlasSearch } from './AtlasSearch.tsx';
 import { DetailCard, EntryRow, Pager, Relationships } from './AtlasPanel.tsx';
+import { layoutStrunzTree } from './layout.ts';
+import { loadStrunzTree } from './strunz-tree.ts';
+import type { StrunzTreeDisplay, StrunzTreeGroup, StrunzTreeSelection } from './strunz-tree.ts';
 
 export interface AtlasProps {
   provider: AtlasDataProvider;
@@ -19,8 +22,8 @@ export interface AtlasProps {
   initialLayer?: string;
 }
 
-type Location = { layer: string | null; id: string | null; via?: string[]; offsets: number[]; manualPage?: boolean };
-type AtlasView = { context: AtlasContext; path: AtlasNode[]; scope: AtlasNode[]; page: AtlasPage<AtlasNode>; offsets: number[] };
+type Location = { layer: string | null; id: string | null; via?: string[]; offsets: number[]; manualPage?: boolean; group?: StrunzTreeGroup };
+type AtlasView = { context: AtlasContext; path: AtlasNode[]; scope: AtlasNode[]; page: AtlasPage<AtlasNode>; offsets: number[]; tree?: StrunzTreeDisplay };
 const noRelations: AtlasRelation[] = [];
 const languages = { ru: 'Русский', de: 'Deutsch', en: 'English' };
 const mineralKinds = new Set(['mineral', 'variety', 'pending']);
@@ -41,7 +44,7 @@ function useCatalogue(provider: AtlasDataProvider, locale: AtlasLocale, retry: n
   return { overview: packet?.provider === provider ? packet.overview : undefined, failed };
 }
 
-function useView(provider: AtlasDataProvider, locale: AtlasLocale, layer: string | null, location: Location, retry: number) {
+function useView(provider: AtlasDataProvider, locale: AtlasLocale, layer: string | null, location: Location, retry: number, strunzTree: boolean) {
   const [result, setResult] = useState<{ view: AtlasView; provider: AtlasDataProvider }>();
   const [busy, setBusy] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -52,8 +55,16 @@ function useView(provider: AtlasDataProvider, locale: AtlasLocale, layer: string
     setFailed(false);
     async function load() {
       const context = { locale, layer: layer! };
-      const preferred = location.via;
-      const path = location.id ? await provider.locate(context, location.id, abort.signal, preferred) || [] : [];
+      const id = layer === 'strunz' && location.group && location.id === location.group.id ? location.group.parentId : location.id;
+      const path = id ? await provider.locate(context, id, abort.signal, location.via) || [] : [];
+      if (strunzTree) {
+        const tree = await loadStrunzTree(provider, locale, path, location.id, location.group, location.offsets.at(-1)!, abort.signal);
+        if (tree.page.items.length > 48) throw new RangeError('Atlas pages must contain at most 48 nodes');
+        if (!abort.signal.aborted) setResult({
+          provider, view: { context, path, scope: path, page: tree.page, offsets: location.offsets, tree },
+        });
+        return;
+      }
       const target = path.at(-1);
       const isLeaf = target && mineralKinds.has(target.kind) && target.childCount === 0;
       const scope = isLeaf ? path.slice(0, -1) : path;
@@ -76,7 +87,7 @@ function useView(provider: AtlasDataProvider, locale: AtlasLocale, layer: string
       if (!abort.signal.aborted) setBusy(false);
     });
     return () => abort.abort();
-  }, [provider, locale, layer, location, retry]);
+  }, [provider, locale, layer, location, retry, strunzTree]);
   return { view: result?.provider === provider ? result.view : undefined, busy, failed };
 }
 
@@ -107,10 +118,19 @@ export function Atlas({ provider, locale, onLocaleChange, initialMode = 'map', i
   const { overview, failed: noSource } = useCatalogue(provider, locale, retry);
   const currentLayer = (overview?.layers.some(layer => layer.id === location.layer) && location.layer)
     || overview?.layers[0]?.id || null;
-  const { view, busy, failed } = useView(provider, locale, currentLayer, location, retry);
-  const selected = view?.path.at(-1);
-  const detail = useDetail(provider, view?.context, selected?.id);
-  const addressKey = JSON.stringify(view?.path.map(node => node.id) || []);
+  const strunzTree = mode === 'tree' && currentLayer === 'strunz' && Boolean(provider.getStrunzTreeChildren);
+  const { view, busy, failed } = useView(provider, locale, currentLayer, location, retry, strunzTree);
+  const tree = strunzTree ? view?.tree : undefined;
+  const selected = tree?.trail.at(-1)?.node ?? view?.path.at(-1);
+  const detailContext = useMemo(() => {
+    if (tree && selected && isAtlasImaKind(selected.kind) && view) return { ...view.context, layer: 'ima' };
+    return view?.context;
+  }, [tree, selected, view]);
+  const detail = useDetail(provider, detailContext, selected?.id);
+  const trail = tree ? tree.trail.map(entry => entry.node) : view?.path || [];
+  const addressKey = JSON.stringify(trail.map(node => node.id));
+  const focusId = tree ? tree.trail.at(-1)?.key ?? null : selected?.id ?? null;
+  const treeLayout = useMemo(() => tree && layoutStrunzTree(tree.segments, focusId), [tree, focusId]);
   useEffect(() => {
     const nav = breadcrumbs.current;
     if (nav) nav.scrollLeft = nav.scrollWidth;
@@ -132,27 +152,38 @@ export function Atlas({ provider, locale, onLocaleChange, initialMode = 'map', i
   const ima = useImaCoverage(provider, locale, imaAvailable ? imaSelection?.id : undefined, visibleIds);
   const numbers = new Intl.NumberFormat(locale);
 
-  function navigate(id: string | null, via?: string[], layer = currentLayer) {
+  function navigate(id: string | null, via?: string[], layer = currentLayer, group?: StrunzTreeGroup) {
     setRelationshipId(null);
     if (selected?.id !== id) setCrystalId(null);
     setOverlay([]);
-    setLocation({ id, via, layer, offsets: [0] });
+    setLocation({ id, via, layer, offsets: [0], group });
+  }
+
+  function navigateTree(route: StrunzTreeSelection | undefined) {
+    if (route) navigate(route.id, route.via, currentLayer, route.group);
+    else navigate(null);
   }
 
   function chooseCanvas(id: string) {
+    if (tree) {
+      const route = tree.routes.get(id);
+      if (route && id !== focusId) navigateTree(route);
+      return;
+    }
     if (!view || selected?.id === id) return;
     const path = [...view.scope.map(node => node.id), id];
     navigate(id, path);
   }
 
   function goUp() {
+    if (tree) { navigateTree(tree.trail.at(-2)?.location); return; }
     const path = view?.path.slice(0, -1) || [];
     navigate(path.at(-1)?.id || null, path.length ? path.map(node => node.id) : undefined);
   }
 
   function switchLayer(layer: string) {
     const knownKind = selected?.id === location.id ? selected.kind : undefined;
-    const identity = !knownKind || mineralKinds.has(knownKind) ? location.id : null;
+    const identity = !knownKind || mineralKinds.has(knownKind) || layer === 'ima' && isAtlasImaKind(knownKind) ? location.id : null;
     navigate(identity, undefined, layer);
   }
 
@@ -193,11 +224,14 @@ export function Atlas({ provider, locale, onLocaleChange, initialMode = 'map', i
     {view ? <>
       <nav className="ma-breadcrumbs" aria-label={copy.address} ref={breadcrumbs}>
         <ol>
-          <li><button type="button" onClick={() => navigate(null)} aria-current={view.path.length === 0 ? 'location' : undefined}>{copy.overview}</button></li>
-          {view.path.map((node, index) => <li key={node.id}>
+          <li><button type="button" onClick={() => navigate(null)} aria-current={trail.length === 0 ? 'location' : undefined}>{copy.overview}</button></li>
+          {trail.map((node, index) => <li key={tree?.trail[index]?.key || node.id}>
             <Icon name="arrow" />
-            <button type="button" aria-current={index === view.path.length - 1 ? 'location' : undefined}
-              title={node.name} onClick={() => navigate(node.id, view.path.slice(0, index + 1).map(part => part.id))}>
+            <button type="button" aria-current={index === trail.length - 1 ? 'location' : undefined}
+              title={node.name} onClick={() => {
+                if (tree) navigateTree(tree.trail[index]?.location);
+                else navigate(node.id, view.path.slice(0, index + 1).map(part => part.id));
+              }}>
               {node.name}
             </button>
           </li>)}
@@ -205,9 +239,9 @@ export function Atlas({ provider, locale, onLocaleChange, initialMode = 'map', i
       </nav>
       <div className="ma-workspace" aria-busy={busy}>
         <AtlasCanvas locale={locale} mode={mode} entries={canvasEntries} scope={view.scope}
-          focusId={selected?.id || null}
-          viewKey={JSON.stringify([view.context.layer, ...view.path.map(node => node.id), mode === 'map' ? view.offsets.at(-1) : 0])}
-          canGoUp={view.path.length > 0} onPick={chooseCanvas} onUp={goUp} busy={busy}
+          focusId={focusId} treeLayout={treeLayout}
+          viewKey={JSON.stringify([view.context.layer, ...trail.map(node => node.id), mode === 'map' || tree ? view.offsets.at(-1) : 0])}
+          canGoUp={trail.length > 0} onPick={chooseCanvas} onUp={goUp} busy={busy}
           onInspect={() => { if (selected) setCrystalId(selected.id); }}
           relations={relationOpen ? overlay : noRelations} imaCounts={ima.counts} />
         <aside className="ma-panel" aria-label={copy.browse}>
@@ -234,8 +268,9 @@ export function Atlas({ provider, locale, onLocaleChange, initialMode = 'map', i
               {copy.imaInArea} <strong>{numbers.format(ima.counts.get(view.scope.at(-1)!.id)?.count || 0)}</strong>
             </p>}
             {view.page.items.length > 0 ? <ul className="ma-entry-list">
-              {view.page.items.map(node => <EntryRow key={node.id} entry={node} locale={locale} current={node.id === selected?.id}
-                ima={ima.counts?.get(node.id)} onClick={() => chooseCanvas(node.id)} />)}
+              {view.page.items.map((node, index) => <EntryRow key={tree?.children[index]?.key || node.id} entry={node} locale={locale}
+                current={node.id === selected?.id} ima={ima.counts?.get(node.id)} contextualGroup={Boolean(tree && isAtlasImaKind(node.kind))}
+                onClick={() => tree ? navigateTree(tree.children[index]?.location) : chooseCanvas(node.id)} />)}
             </ul> : <p className="ma-muted">{copy.empty}</p>}
             <Pager locale={locale} offset={view.offsets.at(-1)!} nextOffset={view.page.nextOffset}
               total={view.page.total} shown={view.page.items.length} busy={busy}

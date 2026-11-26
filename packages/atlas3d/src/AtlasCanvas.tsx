@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { isAtlasImaKind } from './contract.ts';
 import type { AtlasImaCount, AtlasLocale, AtlasMode, AtlasNode, AtlasRelation } from './contract.ts';
 import { atlasCopy, kindCopy } from './copy.ts';
 import { Icon } from './Icons.tsx';
-import { layoutAtlas } from './layout.ts';
+import { layoutAtlas, sceneKey } from './layout.ts';
+import type { AtlasLayout } from './layout.ts';
 import type { SceneController } from './scene.ts';
 
-export function AtlasCanvas({ locale, mode, entries, scope, focusId, viewKey, canGoUp, busy, relations, imaCounts, onPick, onUp, onInspect }: {
+export function AtlasCanvas({ locale, mode, entries, scope, focusId, viewKey, canGoUp, busy, relations, imaCounts, treeLayout, onPick, onUp, onInspect }: {
   locale: AtlasLocale; mode: AtlasMode; entries: AtlasNode[]; scope: AtlasNode[];
   focusId: string | null; viewKey: string; canGoUp: boolean; busy: boolean;
   imaCounts?: ReadonlyMap<string, AtlasImaCount>;
+  treeLayout?: AtlasLayout;
   relations: AtlasRelation[]; onPick: (id: string) => void; onUp: () => void; onInspect: () => void;
 }) {
   const copy = atlasCopy[locale];
@@ -20,7 +23,7 @@ export function AtlasCanvas({ locale, mode, entries, scope, focusId, viewKey, ca
   const callbacks = useRef({ onPick, onUp, onInspect });
   const previousFlight = useRef<string | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
-  const layout = useMemo(() => layoutAtlas(mode, scope, entries, focusId), [mode, scope, entries, focusId]);
+  const layout = useMemo(() => treeLayout ?? layoutAtlas(mode, scope, entries, focusId), [mode, scope, entries, focusId, treeLayout]);
 
   useEffect(() => { callbacks.current = { onPick, onUp, onInspect }; }, [onPick, onUp, onInspect]);
   useEffect(() => {
@@ -62,7 +65,7 @@ export function AtlasCanvas({ locale, mode, entries, scope, focusId, viewKey, ca
   useEffect(() => { if (!busy) scene.current?.unlockZoom(); }, [busy]);
 
   const arrows = { ArrowLeft: 0.14, ArrowRight: -0.14, ArrowUp: -0.11, ArrowDown: 0.11 };
-  return <div className="ma-stage" data-mode={mode} data-scene-status={status} ref={stage}>
+  return <div className="ma-stage" data-mode={mode} data-scene-status={status} data-strunz-tree={treeLayout ? 'true' : undefined} ref={stage}>
     <div className="ma-view" ref={surface} role="region" aria-label={copy.modes[mode]}
       tabIndex={status === 'ready' ? 0 : undefined}
       onKeyDown={event => {
@@ -79,20 +82,24 @@ export function AtlasCanvas({ locale, mode, entries, scope, focusId, viewKey, ca
       }} />
     {status === 'ready' && <>
       <div className="ma-node-layer" aria-label={copy.browse}>
-        {layout.points.map(({ node, role }) => {
+        {layout.points.map(point => {
+          const { node, role, treeParent } = point;
+          const key = sceneKey(point);
           const count = imaCounts?.get(node.id);
           const amount = count ? numbers.format(count.count) : '';
           const membership = count?.member ? copy.imaMember : count ? copy.imaMembers + ' ' + amount : '';
-          return <button key={node.id} type="button"
-            className="ma-node" data-node-id={node.id} data-kind={node.kind} data-active={node.id === focusId} data-scope={role === 'scope'}
+          return <button key={key} type="button"
+            className="ma-node" data-node-id={node.id} data-node-key={key} data-tree-parent={treeParent}
+            data-kind={node.kind} data-active={key === focusId} data-scope={role === 'scope'}
             data-ima-count={imaCounts ? count?.count || 0 : undefined} data-ima-member={count?.member || undefined}
-            aria-label={node.name + ', ' + kindCopy[locale][node.kind] + (membership ? ', ' + membership : '')}
+            aria-label={node.name + ', ' + kindCopy[locale][node.kind] + (treeLayout && isAtlasImaKind(node.kind) ? ' IMA' : '')
+              + (membership ? ', ' + membership : '')}
             title={node.name} tabIndex={-1}
             ref={element => {
-              if (element) labelMap.current.set(node.id, element);
-              else labelMap.current.delete(node.id);
+              if (element) labelMap.current.set(key, element);
+              else labelMap.current.delete(key);
             }}
-            onClick={() => onPick(node.id)}>
+            onClick={() => onPick(key)}>
             <span className="ma-node-hit" aria-hidden="true" />
             <span className="ma-node-name">{node.code && !carriesCode(node) && <span>{node.code} · </span>}{node.name}</span>
             {count && <span className="ma-node-ima" aria-hidden="true">{amount}</span>}

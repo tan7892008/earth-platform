@@ -4,8 +4,8 @@ import type { AtlasContext, AtlasDataProvider, AtlasDetail, AtlasHit, AtlasImaCo
 import { atlasCopy, kindCopy, relationName } from './copy.ts';
 import { Icon } from './Icons.tsx';
 
-export function EntryRow({ entry, locale, onClick, current, ima }: {
-  entry: AtlasHit; locale: AtlasLocale; onClick: () => void; current?: boolean; ima?: AtlasImaCount;
+export function EntryRow({ entry, locale, onClick, current, ima, contextualGroup }: {
+  entry: AtlasHit; locale: AtlasLocale; onClick: () => void; current?: boolean; ima?: AtlasImaCount; contextualGroup?: boolean;
 }) {
   const copy = atlasCopy[locale];
   const count = ima ? new Intl.NumberFormat(locale).format(ima.count) : '';
@@ -13,7 +13,7 @@ export function EntryRow({ entry, locale, onClick, current, ima }: {
     <button type="button" className="ma-entry" data-kind={entry.kind} onClick={onClick} aria-current={current ? 'true' : undefined}
       data-ima-count={ima?.count} data-ima-member={ima?.member || undefined}>
       <span className="ma-entry-marker" aria-hidden="true" />
-      <span className="ma-entry-label">{entry.name}<small>{kindCopy[locale][entry.kind]}{entry.code && ' · ' + entry.code}</small></span>
+      <span className="ma-entry-label">{entry.name}<small>{kindCopy[locale][entry.kind]}{contextualGroup && ' IMA'}{entry.code && ' · ' + entry.code}</small></span>
       {ima && <span className="ma-ima-amount" aria-label={ima.member ? copy.imaMember : copy.imaMembers + ' ' + count}>{count}</span>}
       <Icon name="arrow" />
     </button>

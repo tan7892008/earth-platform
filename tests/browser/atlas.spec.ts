@@ -114,6 +114,7 @@ test('preview endpoint bounds replies and rejects a repeated argument', async ({
 test('the same IMA group highlights two Strunz cells without moving them and reaches a card with both addresses', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
+  await page.getByRole('button', { name: 'Карта', exact: true }).click();
   const stage = page.locator('.ma-stage');
   await expect(stage).toHaveAttribute('data-mode', 'map');
   const first = stage.locator('[data-node-id="class-a"]');
@@ -141,3 +142,46 @@ test('the same IMA group highlights two Strunz cells without moving them and rea
   await page.getByRole('button', { name: 'Снять подсветку IMA', exact: true }).click();
   await expect(stage.locator('[data-node-id="crossite"]')).not.toHaveAttribute('data-ima-member', 'true');
 });
+
+test('the default tree keeps ten main branches and opens the full class to group to mineral route', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const stage = page.locator('.ma-stage');
+  const list = page.locator('.ma-branch');
+  await expect(stage).toHaveAttribute('data-mode', 'tree');
+  await expect(stage.locator('.ma-node[data-kind="class"]')).toHaveCount(10);
+  for (const [label, child, parent] of [
+    ['Тестовый класс', 'division-a', 'class-a'],
+    ['Тестовый раздел', 'subdivision-a', 'division-a'],
+    ['Тестовый подраздел', 'subgroup-a', 'subdivision-a'],
+    ['Тестовая подгруппа', 'exampleite', 'subgroup-a'],
+  ] as const) {
+    await list.getByRole('button', { name: new RegExp(label) }).click();
+    await expect(stage.locator('[data-node-id="' + child + '"]')).toHaveAttribute('data-tree-parent', parent);
+  }
+  await list.getByRole('button', { name: /Примерит/ }).click();
+  await expect(page.getByRole('heading', { name: 'Примерит', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Минералогический адрес' })).toContainText('Тестовая подгруппа');
+  const addresses = page.getByRole('region', { name: 'Адреса минерала' });
+  await expect(addresses).toContainText('1.AA.01');
+  await expect(addresses).toContainText('Тестовая подгруппа');
+  await expect(stage.locator('.ma-node[data-kind="class"]')).toHaveCount(10);
+});
+
+for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 620 }]) {
+  test(`all ten tree labels are reachable above the camera controls at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+    const stage = page.locator('.ma-stage');
+    const labels = stage.locator('.ma-node[data-kind="class"][data-visible="true"]');
+    await expect(labels).toHaveCount(10);
+    const camera = await stage.locator('.ma-camera').boundingBox();
+    expect(camera).not.toBeNull();
+    const labelBottoms = await labels.evaluateAll(elements => elements.map(label => label.getBoundingClientRect().bottom));
+    expect(Math.max(...labelBottoms)).toBeLessThan(camera!.y);
+    const name = await labels.last().getAttribute('title');
+    await labels.last().click();
+    await expect(page.getByRole('navigation', { name: 'Минералогический адрес' })).toContainText(name!);
+  });
+}

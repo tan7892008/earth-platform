@@ -105,3 +105,36 @@ test('a localized mineral name can find its IMA supergroup', async () => {
   assert.equal(byMember[0]?.id, 'supergroup-a');
   assert.ok(byMember.every(item => item.memberCount === 2));
 });
+
+test('group branches contain the explicit members of their own Strunz division', async () => {
+  const input = fixture();
+  input.minerals[1].strunzIds.push('subdivision-a');
+  input.pending[0].nodeIds.push('subdivision-a', 'subgroup-a');
+  const data = createProjectionProvider(input);
+  const read = data.getStrunzTreeChildren!;
+  assert.equal((await read('en', { parentId: null }, signal))?.items.filter(n => n.kind === 'class').length, 10);
+  const subdivision = await read('en', { parentId: 'subdivision-a', aroundId: 'exampleite' }, signal);
+  assert.deepEqual(ids(subdivision!.items), ['subgroup-a', 'record-z', 'sampleite']);
+  assert.equal(subdivision?.group?.id, 'subgroup-a');
+  const group = await read('en', { parentId: 'subdivision-a', groupId: 'subgroup-a' }, signal);
+  assert.deepEqual(ids(group!.items), ['exampleite']);
+  assert.equal(group?.group?.childCount, 1);
+  assert.deepEqual(ids((await read('en', { parentId: 'exampleite' }, signal))!.items), ['example-variety']);
+  assert.equal(await read('en', { parentId: 'class-a', groupId: 'subgroup-a' }, signal), null);
+});
+
+test('a tree request finds a late member in one bounded page', async () => {
+  const input = fixture();
+  const records = Array.from({ length: 80 }, (_, offset) => ({
+    id: 'test-tree-' + String(offset).padStart(2, '0'), slug: 'test-tree-' + offset,
+    names: { de: 'Tree record ' + offset }, kind: 'mineral', strunzIds: ['subdivision-a'],
+    groupIds: ['subgroup-a'], systemIds: [], baseIds: [],
+  }));
+  input.minerals.push(...records);
+  const data = createProjectionProvider(input);
+  const branch = await data.getStrunzTreeChildren!('en',
+    { parentId: 'subdivision-a', groupId: 'subgroup-a', aroundId: 'test-tree-79' }, signal);
+  assert.equal(branch?.total, 81);
+  assert.ok(branch!.offset > 0 && branch!.items.length <= 12);
+  assert.equal(branch?.items.at(-1)?.id, 'test-tree-79');
+});

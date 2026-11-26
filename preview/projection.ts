@@ -1,14 +1,16 @@
 import { z } from 'zod';
-import { atlasName } from '../packages/atlas3d/src/contract.ts';
+import { atlasName, isAtlasImaKind } from '../packages/atlas3d/src/contract.ts';
 import type {
   AtlasContext, AtlasDataProvider, AtlasDetail, AtlasHit, AtlasKind, AtlasLayer, AtlasNode,
   AtlasPage, AtlasRelation,
+  AtlasStrunzTreePage,
 } from '../packages/atlas3d/src/contract.ts';
 import { createImaOverlay } from './ima-overlay.ts';
 import { normalizeSearchTerm, searchRank } from './search-terms.ts';
 
 const unplacedId = '@unplaced';
 const pageSize = 36;
+const treePageSize = 12;
 const id = z.string().regex(/^[a-z0-9][a-z0-9-]{0,79}$/);
 const text = z.string().min(1).max(500);
 const names = z.object({ de: text, ru: text.optional(), en: text.optional() });
@@ -154,6 +156,71 @@ function summary(index: LayerIndex, context: AtlasContext, key: string, branch: 
   return { ...entryHit(index.entries.get(key)!, context), slot, siblings: branch.length, childCount: index.children.get(key)?.length || 0 };
 }
 
+function createStrunzTree(strunz: LayerIndex, ima: LayerIndex): NonNullable<AtlasDataProvider['getStrunzTreeChildren']> {
+  type Branch = { children: string[]; groups: Map<string, string[]>; groupFor: Map<string, string> };
+  const cache = new Map<string | null, Branch>();
+  function partition(parentId: string | null): Branch {
+    const plain = strunz.children.get(parentId) || [];
+    if (!parentId || !strunzKinds.has(strunz.entries.get(parentId)?.kind || '')) {
+      return { children: plain, groups: new Map(), groupFor: new Map() };
+    }
+    const cached = cache.get(parentId);
+    if (cached) return cached;
+    const groups = new Map<string, string[]>();
+    const groupFor = new Map<string, string>();
+    const nodes: string[] = [];
+    const ungrouped: string[] = [];
+    for (const id of plain) {
+      const entry = strunz.entries.get(id)!;
+      if (strunzKinds.has(entry.kind)) { nodes.push(id); continue; }
+      const publishedGroups = 'groupIds' in entry
+        ? ima.parents.get(id)?.filter((key): key is string => Boolean(key && isAtlasImaKind(ima.entries.get(key)!.kind))) || []
+        : [];
+      if (!publishedGroups.length) { ungrouped.push(id); continue; }
+      groupFor.set(id, publishedGroups[0]!);
+      for (const key of publishedGroups) {
+        const members = groups.get(key);
+        if (members) members.push(id);
+        else groups.set(key, [id]);
+      }
+    }
+    const orderedGroups = [...groups.keys()].sort((a, b) =>
+      naturalOrder.compare(ima.entries.get(a)!.names.de || '', ima.entries.get(b)!.names.de || '') || a.localeCompare(b, 'en'));
+    const result = { children: [...nodes, ...orderedGroups, ...ungrouped], groups, groupFor };
+    cache.set(parentId, result);
+    return result;
+  }
+
+  return async (locale, query, signal): Promise<AtlasStrunzTreePage | null> => {
+    signal.throwIfAborted();
+    const { parentId, groupId, aroundId } = query;
+    if (parentId && !strunz.entries.has(parentId)) return null;
+    const branch = partition(parentId);
+    const children = groupId ? branch.groups.get(groupId) : branch.children;
+    if (!children) return null;
+    const context = { layer: 'strunz', locale };
+    const chosenGroup = groupId || (aroundId ? branch.groupFor.get(aroundId) : undefined);
+    const target = groupId ? aroundId : chosenGroup || aroundId;
+    const aroundSlot = target ? children.indexOf(target) : -1;
+    const requested = query.offset ?? 0;
+    const offset = aroundSlot >= 0 ? Math.floor(aroundSlot / treePageSize) * treePageSize
+      : Number.isSafeInteger(requested) && requested >= 0 ? requested : 0;
+    const end = offset + treePageSize;
+    function groupNode(id: string, slot: number): AtlasNode {
+      return {
+        ...entryHit(ima.entries.get(id)!, { layer: 'ima', locale }),
+        childCount: branch.groups.get(id)!.length, slot, siblings: branch.children.length,
+      };
+    }
+    return {
+      items: children.slice(offset, end).map((id, index) => branch.groups.has(id)
+        ? groupNode(id, offset + index) : summary(strunz, context, id, children, offset + index)),
+      offset, total: children.length, nextOffset: children.length > end ? end : null,
+      ...(chosenGroup ? { group: groupNode(chosenGroup, branch.children.indexOf(chosenGroup)) } : {}),
+    };
+  };
+}
+
 const structures = new Set(['Polymorphiebeziehung', 'isostrukturelle Beziehung', 'Isotypiereihe', 'Strukturtyp', 'Topologiegruppe']);
 function relationCategory(type: string): AtlasRelation['category'] {
   if (type === 'Mischkristall-/Solid-Solution-Serie') return 'chemical';
@@ -201,6 +268,7 @@ export function createProjectionProvider(input: unknown, options: ProjectionOpti
 
   return {
     ...createImaOverlay(data.nodes, data.minerals, indexes.get('strunz')!.parents, terms),
+    getStrunzTreeChildren: createStrunzTree(indexes.get('strunz')!, indexes.get('ima')!),
     async getOverview(_locale, signal) {
       signal.throwIfAborted();
       return overview;

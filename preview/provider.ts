@@ -1,5 +1,6 @@
 import type {
   AtlasContext, AtlasDataProvider, AtlasDetail, AtlasHit, AtlasImaCoverage, AtlasImaGroup, AtlasNode, AtlasOverview, AtlasPage, AtlasRelation,
+  AtlasStrunzTreePage,
 } from '@mineralia/atlas3d/contract';
 
 type Query = Record<string, string | number | null | undefined>;
@@ -26,5 +27,8 @@ export const previewProvider: AtlasDataProvider = {
   searchImaGroups: (locale, q, signal) => request<AtlasImaGroup[]>('ima-groups', { locale, q }, signal),
   getImaCoverage: (locale, group, visible, signal) => request<AtlasImaCoverage | null>('ima-coverage', {
     locale, group, nodes: visible.length ? visible.join('/') : undefined,
+  }, signal),
+  getStrunzTreeChildren: (locale, query, signal) => request<AtlasStrunzTreePage | null>('strunz-tree', {
+    locale, parent: query.parentId, group: query.groupId, around: query.aroundId, offset: query.offset,
   }, signal),
 };

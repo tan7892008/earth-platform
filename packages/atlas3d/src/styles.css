@@ -154,6 +154,7 @@
   box-shadow: 0 12px 40px #04101a65;
 }
 .ma-stage[data-mode="tree"] { background: radial-gradient(ellipse at 50% 40%, #193b4e, #081725 63%); }
+.ma-stage[data-strunz-tree="true"] { background: radial-gradient(ellipse at 55% 47%, #1a3648, #0b1b2b 59%, #081421); }
 .ma-stage[data-mode="universe"] { background: radial-gradient(ellipse at 53% 48%, #242f56, #0a142b 58%, #080f1c); }
 .ma-stage[data-mode="map"] { background: radial-gradient(ellipse at 50% 45%, #203d51, #0b1c2d 52%, #071320 82%); }
 .ma-view, .ma-node-layer { position: absolute; inset: 0; }
@@ -181,6 +182,13 @@
 }
 .ma-node[data-active="true"] .ma-node-name > span { color: #efc783; }
 .ma-node[data-scope="true"] { z-index: 1; }
+.ma-stage[data-strunz-tree="true"] .ma-node {
+  transform: translate(4px, -50%); flex-direction: row; justify-content: start; min-height: 38px; padding: 0; gap: 5px;
+}
+.ma-stage[data-strunz-tree="true"] .ma-node-hit { margin: 0; flex: 0 0 5px; height: 5px; }
+.ma-stage[data-strunz-tree="true"] :is(.ma-node[data-kind="group"], .ma-node[data-kind="subgroup"], .ma-node[data-kind="supergroup"]) .ma-node-name {
+  border-color: #5e9e99;
+}
 .ma-node[data-ima-count]:not([data-ima-count="0"]) .ma-node-name {
   color: #e4fcff; border-color: #6bc8d8; background: #103242;
 }
@@ -322,10 +330,18 @@
   .ma-camera { inset: auto 8px 9px auto; }
   .ma-node { max-width: 14ch; }
   .ma-node-name { font-size: 10px; padding-inline: 4px; }
+  .ma-stage[data-strunz-tree="true"] { height: calc(clamp(340px, 49svh, 480px) + 56px); }
+  .ma-stage[data-strunz-tree="true"] :is(.ma-view, .ma-node-layer) { bottom: 56px; }
+  .ma-stage[data-strunz-tree="true"] .ma-camera { grid-auto-flow: column; }
+  .ma-stage[data-strunz-tree="true"] .ma-gesture-help { right: 162px; max-width: none; bottom: 9px; }
+  .ma-stage[data-strunz-tree="true"] .ma-node {
+    max-width: min(22ch, calc(100cqw - var(--ma-x, 0px) - 17px)); min-height: 32px;
+  }
   .ma-group-path button { min-height: 44px; }
 }
 
 @container mineralia (max-width: 370px) {
   .ma-modes button svg { display: none; }
-  .ma-node-name { max-width: 12ch; }
+  .ma-stage:not([data-strunz-tree="true"]) .ma-node-name { max-width: 12ch; }
+  .ma-stage[data-strunz-tree="true"] .ma-node { min-height: 27px; }
 }
