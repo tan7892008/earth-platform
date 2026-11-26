@@ -8,6 +8,10 @@ node_modules/
 dist/
 build/
 coverage/
+.cache/
+playwright-report/
+test-results/
+.codex-remote-attachments/
 
 # Tooling and operating system files
 .DS_Store

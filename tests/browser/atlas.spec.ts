@@ -1,0 +1,110 @@
+import { expect, test } from '@playwright/test';
+
+test('search finds a mineral and the lens and language switches preserve its identity', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await page.getByRole('combobox', { name: 'Поиск по названию' }).fill('Примерит');
+  await page.getByRole('option', { name: /Примерит/ }).click();
+  await expect(page.getByRole('heading', { name: 'Примерит', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Минералогический адрес' })).toContainText('Тестовый подраздел');
+  await expect(page.locator('.ma-stage')).toHaveAttribute('data-camera-focus', 'exampleite');
+  for (const [button, mode] of [['Дерево', 'tree'], ['Вселенная', 'universe'], ['Глобус', 'globe']]) {
+    await page.getByRole('button', { name: button, exact: true }).click();
+    await expect(page.locator('.ma-stage')).toHaveAttribute('data-mode', mode!);
+    await expect(page.getByRole('heading', { name: 'Примерит', exact: true })).toBeVisible();
+  }
+  await page.getByRole('combobox', { name: 'Система координат' }).selectOption('ima');
+  await expect(page.getByRole('navigation', { name: 'Минералогический адрес' })).toContainText('Тестовая подгруппа');
+  await page.getByRole('button', { name: 'English', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Exampleite', exact: true })).toBeVisible();
+  await expect(page.locator('.ma-stage')).toHaveAttribute('data-camera-focus', 'exampleite');
+});
+
+test('a point can be selected directly and zooming reveals the next address level', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const stage = page.locator('.ma-stage');
+  await expect(stage.locator('canvas')).toBeVisible();
+  await stage.getByRole('button', { name: /Тестовый класс/ }).click();
+  const address = page.getByRole('navigation', { name: 'Минералогический адрес' });
+  await expect(address).toContainText('Тестовый класс');
+  const plus = page.getByRole('button', { name: 'Приблизить', exact: true });
+  await plus.click();
+  await plus.click();
+  await plus.click();
+  await expect(address).toContainText('Тестовый раздел');
+});
+
+test('scientific relationships expose their explicitly linked minerals', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('combobox', { name: 'Поиск по названию' }).fill('Примерит');
+  await page.getByRole('option', { name: /Примерит/ }).click();
+  await page.getByRole('button', { name: 'Научные связи', exact: true }).click();
+  await page.getByRole('button', { name: /Тестовый ряд/ }).click();
+  await page.getByRole('button', { name: /Образцит/ }).last().click();
+  await expect(page.getByRole('heading', { name: 'Образцит', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Минералогический адрес' })).toContainText('Без позиции');
+});
+
+test('wheel zoom also drills down while the pointer is over a scene label', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const label = page.locator('.ma-stage').getByRole('button', { name: /Тестовый класс/ });
+  await label.hover();
+  await page.mouse.wheel(0, -650);
+  await expect(page.getByRole('navigation', { name: 'Минералогический адрес' })).toContainText('Тестовый класс');
+});
+
+test('zooming into a focused leaf opens its supplied viewer and displays a supplied credited photo', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  // Simulate media provided by the host while using the actual search, address and camera.
+  await page.route('**/api/mineralia-atlas/v1/detail?*id=sampleite', route => route.fulfill({
+    json: {
+      photo: { src: '/host-photo.png', alt: 'Тестовое фото', credit: 'Тестовая атрибуция' },
+      crystal: { viewerUrl: '/host-structure', cifUrl: '/host-structure.cif' },
+    },
+  }));
+  await page.route('**/host-photo.png', route => route.fulfill({
+    contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII=', 'base64'),
+  }));
+  await page.route('**/host-structure', route => route.fulfill({ body: 'Test viewer' }));
+  await page.goto('/');
+  await page.getByRole('combobox', { name: 'Поиск по названию' }).fill('Образцит');
+  await page.getByRole('option', { name: /Образцит/ }).click();
+  await expect(page.locator('.ma-stage')).toHaveAttribute('data-camera-focus', 'sampleite');
+  await expect(page.getByRole('img', { name: 'Тестовое фото' })).toBeVisible();
+  await expect(page.getByText('Тестовая атрибуция')).toBeVisible();
+  await expect(page.locator('iframe')).toHaveCount(0);
+  const plus = page.getByRole('button', { name: 'Приблизить', exact: true });
+  await plus.click();
+  await plus.click();
+  await expect(page.locator('iframe')).toHaveAttribute('src', '/host-structure');
+  await expect(page.getByRole('link', { name: 'Скачать CIF' })).toHaveAttribute('href', '/host-structure.cif');
+  await expect(page.getByRole('heading', { name: 'Образцит', exact: true })).toBeVisible();
+});
+
+test('mobile list navigation works without WebGL or horizontal overflow', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    const native = HTMLCanvasElement.prototype.getContext;
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+      value(this: HTMLCanvasElement, kind: string, ...args: unknown[]) {
+        if (kind === 'webgl2') return null;
+        return Reflect.apply(native, this, [kind, ...args]);
+      },
+    });
+  });
+  await page.goto('/');
+  await expect(page.getByText('3D недоступно. Откройте нужный раздел в списке.')).toBeVisible();
+  await page.locator('.ma-panel').getByRole('button', { name: /Тестовый класс/ }).click();
+  await expect(page.getByRole('heading', { name: 'Тестовый класс', exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('preview endpoint bounds replies and rejects a repeated argument', async ({ request }) => {
+  const api = '/api/mineralia-atlas/v1/';
+  const overview = await request.get(api + 'overview?locale=ru');
+  expect(overview.ok()).toBe(true);
+  expect((await overview.json()).pendingCount).toBe(1);
+  expect((await request.get(api + 'search?locale=ru&layer=ima&q=a&q=b')).status()).toBe(400);
+});

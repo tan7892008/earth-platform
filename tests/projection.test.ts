@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import type { AtlasContext } from '../packages/atlas3d/src/contract.ts';
+import { createProjectionProvider } from '../preview/projection.ts';
+
+const fixture = () => JSON.parse(readFileSync(new URL('./fixtures/catalog.json', import.meta.url), 'utf8'));
+const signal = AbortSignal.timeout(10_000);
+const strunz: AtlasContext = { locale: 'en', layer: 'strunz' };
+const ima: AtlasContext = { locale: 'en', layer: 'ima' };
+const ids = (nodes: { id: string }[]) => nodes.map(({ id }) => id);
+
+test('search hits the same mineral in three languages, including a diacritic-insensitive alias', async () => {
+  const data = createProjectionProvider(fixture());
+  for (const [locale, query] of [['ru', 'примерит'], ['de', 'beispielit'], ['en', 'example stone']] as const) {
+    assert.equal((await data.search({ ...strunz, locale }, query, signal))[0]?.id, 'exampleite');
+  }
+});
+
+test('address changes with classification while the mineral and declared alternative parent stay reachable', async () => {
+  const data = createProjectionProvider(fixture());
+  const overview = await data.getOverview('en', signal);
+  assert.deepEqual(ids(overview.layers), ['strunz', 'ima']);
+  assert.deepEqual(ids((await data.locate(strunz, 'exampleite', signal))!), ['class-a', 'division-a', 'subdivision-a', 'exampleite']);
+  assert.deepEqual(ids((await data.getChildren(strunz, 'class-a', 0, signal)).items), ['division-a']);
+  assert.deepEqual(ids((await data.locate(ima, 'exampleite', signal))!), ['group-b', 'subgroup-a', 'exampleite']);
+  assert.deepEqual(ids((await data.getChildren(ima, 'supergroup-a', 0, signal)).items), ['subgroup-a']);
+  assert.deepEqual(ids((await data.locate({ ...ima, locale: 'ru' }, 'exampleite', signal, ['supergroup-a', 'subgroup-a', 'exampleite']))!),
+    ['supergroup-a', 'subgroup-a', 'exampleite']);
+});
+
+test('variety follows the source parent and unplaced and pending records stay searchable', async () => {
+  const data = createProjectionProvider(fixture());
+  const path = (await data.locate(strunz, 'example-variety', signal))!;
+  assert.deepEqual(ids(path).slice(-2), ['exampleite', 'example-variety']);
+  assert.equal(path.at(-1)?.code, undefined);
+  assert.deepEqual(ids((await data.locate(strunz, 'sampleite', signal))!), ['@unplaced', 'sampleite']);
+  assert.equal((await data.search(ima, 'Record Z', signal))[0]?.kind, 'pending');
+  assert.equal((await data.getOverview('en', signal)).pendingCount, 1);
+});
+
+test('a typed relationship lists its explicit members and does not change the scientific address', async () => {
+  const data = createProjectionProvider(fixture());
+  const relations = await data.getRelations!(strunz, 'exampleite', 0, signal);
+  assert.deepEqual(relations.items.map(({ id, category, memberCount }) => [id, category, memberCount]), [['series-a', 'chemical', 2]]);
+  assert.deepEqual(ids((await data.getRelationMembers!(strunz, 'exampleite', 'series-a', 0, signal)).items), ['sampleite']);
+  assert.equal((await data.getRelationMembers!(strunz, 'example-variety', 'series-a', 0, signal)).total, 0);
+  assert.equal((await data.locate(strunz, 'series-a', signal)), null);
+});
+
+test('24,000 records keep page, search and off-page address payloads bounded', async () => {
+  const input = fixture();
+  input.minerals = Array.from({ length: 24_000 }, (_, index) => ({
+    id: 'synthetic-' + String(index).padStart(5, '0'),
+    slug: 'synthetic-' + String(index).padStart(5, '0'),
+    kind: 'mineral',
+    names: { de: 'Synthetic ' + index },
+    strunzIds: [], groupIds: [], systemIds: [], baseIds: [],
+  }));
+  const data = createProjectionProvider(input);
+  const page = await data.getChildren(ima, '@unplaced', 0, signal);
+  assert.equal(page.total, 24_001);
+  assert.ok(page.items.length <= 48);
+  const next = await data.getChildren(ima, '@unplaced', page.nextOffset!, signal);
+  assert.ok(next.items[0]!.slot > page.items.at(-1)!.slot);
+  assert.ok((await data.search(ima, 'synthetic', signal)).length <= 8);
+  assert.equal((await data.locate(ima, 'synthetic-23999', signal))?.at(-1)?.slot, 24_000);
+});
+
+test('invalid cyclic navigation is rejected at source loading', () => {
+  const input = fixture();
+  input.nodes.find((node: {id: string}) => node.id === 'group-b').parents = ['group-b'];
+  assert.throws(() => createProjectionProvider(input), /cycle/i);
+});

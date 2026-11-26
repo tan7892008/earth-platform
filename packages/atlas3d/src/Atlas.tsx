@@ -1,0 +1,226 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { atlasLocales, atlasModes, atlasName } from './contract.ts';
+import type {
+  AtlasContext, AtlasDataProvider, AtlasDetail, AtlasLocale, AtlasMode, AtlasNode, AtlasOverview, AtlasPage, AtlasRelation,
+} from './contract.ts';
+import { atlasCopy } from './copy.ts';
+import { Icon } from './Icons.tsx';
+import { AtlasCanvas } from './AtlasCanvas.tsx';
+import { AtlasSearch } from './AtlasSearch.tsx';
+import { DetailCard, EntryRow, Pager, Relationships } from './AtlasPanel.tsx';
+
+export interface AtlasProps {
+  provider: AtlasDataProvider;
+  locale: AtlasLocale;
+  onLocaleChange?: (locale: AtlasLocale) => void;
+  initialMode?: AtlasMode;
+  initialLayer?: string;
+}
+
+type Location = { layer: string | null; id: string | null; via?: string[]; offsets: number[] };
+type AtlasView = { context: AtlasContext; path: AtlasNode[]; scope: AtlasNode[]; page: AtlasPage<AtlasNode>; offset: number };
+const noRelations: AtlasRelation[] = [];
+const languages = { ru: 'Русский', de: 'Deutsch', en: 'English' };
+
+function useCatalogue(provider: AtlasDataProvider, locale: AtlasLocale, retry: number) {
+  const [packet, setPacket] = useState<{ overview: AtlasOverview; provider: AtlasDataProvider }>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const abort = new AbortController();
+    setFailed(false);
+    void provider.getOverview(locale, abort.signal).then(overview => {
+      if (!abort.signal.aborted) setPacket({ overview, provider });
+    }).catch(() => {
+      if (!abort.signal.aborted) { setPacket(undefined); setFailed(true); }
+    });
+    return () => abort.abort();
+  }, [provider, locale, retry]);
+  return { overview: packet?.provider === provider ? packet.overview : undefined, failed };
+}
+
+function useView(provider: AtlasDataProvider, locale: AtlasLocale, layer: string | null, location: Location, retry: number) {
+  const [result, setResult] = useState<{ view: AtlasView; provider: AtlasDataProvider }>();
+  const [busy, setBusy] = useState(true);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!layer) return;
+    const abort = new AbortController();
+    setBusy(true);
+    setFailed(false);
+    async function load() {
+      const context = { locale, layer: layer! };
+      const preferred = location.via;
+      const path = location.id ? await provider.locate(context, location.id, abort.signal, preferred) || [] : [];
+      const target = path.at(-1);
+      const isLeaf = target && ['mineral', 'variety', 'pending'].includes(target.kind) && target.childCount === 0;
+      const scope = isLeaf ? path.slice(0, -1) : path;
+      const offset = location.offsets.at(-1)!;
+      const page = await provider.getChildren(context, scope.at(-1)?.id || null, offset, abort.signal);
+      if (page.items.length > 48) throw new RangeError('Atlas pages must contain at most 48 nodes');
+      if (!abort.signal.aborted) setResult({
+        provider, view: { context, path, scope, offset, page },
+      });
+    }
+    void load().catch(() => { if (!abort.signal.aborted) setFailed(true); }).finally(() => {
+      if (!abort.signal.aborted) setBusy(false);
+    });
+    return () => abort.abort();
+  }, [provider, locale, layer, location, retry]);
+  return { view: result?.provider === provider ? result.view : undefined, busy, failed };
+}
+
+function useDetail(provider: AtlasDataProvider, context: AtlasContext | undefined, id: string | undefined) {
+  const [packet, setPacket] = useState<{ key: string; data?: AtlasDetail | null; failed?: boolean }>();
+  const key = context && id ? JSON.stringify([context.locale, context.layer, id]) : '';
+  useEffect(() => {
+    if (!context || !id) return;
+    const abort = new AbortController();
+    void provider.getDetail(context, id, abort.signal).then(data => {
+      if (!abort.signal.aborted) setPacket({ key, data });
+    }).catch(() => { if (!abort.signal.aborted) setPacket({ key, failed: true }); });
+    return () => abort.abort();
+  }, [provider, context, id, key]);
+  return packet?.key === key ? packet : undefined;
+}
+
+export function Atlas({ provider, locale, onLocaleChange, initialMode = 'globe', initialLayer }: AtlasProps) {
+  const copy = atlasCopy[locale];
+  const [mode, setMode] = useState(initialMode);
+  const [location, setLocation] = useState<Location>({ layer: initialLayer || null, id: null, offsets: [0] });
+  const [retry, setRetry] = useState(0);
+  const [relationshipId, setRelationshipId] = useState<string | null>(null);
+  const [crystalId, setCrystalId] = useState<string | null>(null);
+  const [overlay, setOverlay] = useState<AtlasRelation[]>([]);
+  const breadcrumbs = useRef<HTMLElement>(null);
+  const { overview, failed: noSource } = useCatalogue(provider, locale, retry);
+  const currentLayer = (overview?.layers.some(layer => layer.id === location.layer) && location.layer)
+    || overview?.layers[0]?.id || null;
+  const { view, busy, failed } = useView(provider, locale, currentLayer, location, retry);
+  const selected = view?.path.at(-1);
+  const detail = useDetail(provider, view?.context, selected?.id);
+  const addressKey = JSON.stringify(view?.path.map(node => node.id) || []);
+  useEffect(() => {
+    const nav = breadcrumbs.current;
+    if (nav) nav.scrollLeft = nav.scrollWidth;
+  }, [addressKey]);
+  const searchContext = useMemo(() => currentLayer ? { locale, layer: currentLayer } : undefined, [locale, currentLayer]);
+  const canvasEntries = useMemo(() => {
+    if (!view) return [];
+    if (selected && selected.id !== view.scope.at(-1)?.id && !view.page.items.some(node => node.id === selected.id)) {
+      return [...view.page.items, selected];
+    }
+    return view.page.items;
+  }, [view, selected]);
+  const numbers = new Intl.NumberFormat(locale);
+
+  function navigate(id: string | null, via?: string[], layer = currentLayer) {
+    setRelationshipId(null);
+    if (selected?.id !== id) setCrystalId(null);
+    setOverlay([]);
+    setLocation({ id, via, layer, offsets: [0] });
+  }
+
+  function chooseCanvas(id: string) {
+    if (!view || selected?.id === id) return;
+    const path = [...view.scope.map(node => node.id), id];
+    navigate(id, path);
+  }
+
+  function goUp() {
+    const path = view?.path.slice(0, -1) || [];
+    navigate(path.at(-1)?.id || null, path.length ? path.map(node => node.id) : undefined);
+  }
+
+  function switchLayer(layer: string) {
+    const knownKind = selected?.id === location.id ? selected.kind : undefined;
+    const identity = !knownKind || ['mineral', 'variety', 'pending'].includes(knownKind) ? location.id : null;
+    navigate(identity, undefined, layer);
+  }
+
+  const relationOpen = Boolean(selected && relationshipId === selected.id);
+  const mayShowRelations = Boolean(provider.getRelations && selected && ['mineral', 'variety'].includes(selected.kind));
+  const count = overview ? overview.mineralCount + overview.varietyCount + overview.pendingCount : 0;
+  return <section className="ma-root" lang={locale} aria-label="Mineralia Atlas 3D">
+    <header className="ma-header">
+      <div className="ma-brand">
+        <span className="ma-brand-symbol"><Icon name="logo" /></span>
+        <div><p>MINERALIA</p><h1>Atlas 3D</h1></div>
+      </div>
+      {searchContext && <AtlasSearch provider={provider} context={searchContext} onPick={navigate} />}
+      {onLocaleChange && <div className="ma-locales" role="group" aria-label={copy.locale}>
+        {atlasLocales.map(language => <button type="button" key={language} lang={language}
+          aria-label={languages[language]} aria-pressed={locale === language} onClick={() => onLocaleChange(language)}>
+          {language.toUpperCase()}
+        </button>)}
+      </div>}
+    </header>
+    <div className="ma-toolbar">
+      <div className="ma-modes" role="group" aria-label={copy.viewOptions}>
+        {atlasModes.map(value => <button type="button" key={value} aria-pressed={mode === value} onClick={() => setMode(value)}>
+          <Icon name={value} /><span>{copy.modes[value]}</span>
+        </button>)}
+      </div>
+      {overview && currentLayer && <label className="ma-classification">
+        <span>{copy.coordinateSystem}</span>
+        <select aria-label={copy.coordinateSystem} value={currentLayer} onChange={event => switchLayer(event.target.value)}>
+          {overview.layers.map(layer => <option key={layer.id} value={layer.id}>{atlasName(layer.names, locale) || layer.id}</option>)}
+        </select>
+      </label>}
+    </div>
+    {view ? <>
+      <nav className="ma-breadcrumbs" aria-label={copy.address} ref={breadcrumbs}>
+        <ol>
+          <li><button type="button" onClick={() => navigate(null)} aria-current={view.path.length === 0 ? 'location' : undefined}>{copy.overview}</button></li>
+          {view.path.map((node, index) => <li key={node.id}>
+            <Icon name="arrow" />
+            <button type="button" aria-current={index === view.path.length - 1 ? 'location' : undefined}
+              title={node.name} onClick={() => navigate(node.id, view.path.slice(0, index + 1).map(part => part.id))}>
+              {node.name}
+            </button>
+          </li>)}
+        </ol>
+      </nav>
+      <div className="ma-workspace" aria-busy={busy}>
+        <AtlasCanvas locale={locale} mode={mode} entries={canvasEntries} scope={view.scope}
+          focusId={selected?.id || null} viewKey={JSON.stringify([view.context.layer, ...view.path.map(node => node.id)])}
+          canGoUp={view.path.length > 0} onPick={chooseCanvas} onUp={goUp} busy={busy}
+          onInspect={() => { if (selected) setCrystalId(selected.id); }}
+          relations={relationOpen ? overlay : noRelations} />
+        <aside className="ma-panel" aria-label={copy.browse}>
+          {selected ? <DetailCard key={selected.id} entry={selected} locale={locale} detail={detail?.data} failed={Boolean(detail?.failed)}
+            canShowRelations={mayShowRelations} relationsOpen={relationOpen}
+            viewer={crystalId === selected.id} toggleViewer={() => setCrystalId(crystalId === selected.id ? null : selected.id)}
+            toggleRelations={() => setRelationshipId(relationOpen ? null : selected.id)} /> : <div className="ma-panel-overview">
+            <h2>{copy.overview}</h2>
+            <p>{numbers.format(count)} {copy.records}</p>
+            {overview && <ul className="ma-counts">
+              <li><i data-kind="mineral" />{numbers.format(overview.mineralCount)} {copy.minerals}</li>
+              <li><i data-kind="variety" />{numbers.format(overview.varietyCount)} {copy.varieties}</li>
+              <li><i data-kind="pending" />{numbers.format(overview.pendingCount)} {copy.pending}</li>
+            </ul>}
+          </div>}
+          {relationOpen && selected && <Relationships key={view.context.layer + ':' + selected.id} provider={provider}
+            context={view.context} id={selected.id} onOverlay={setOverlay} onPick={id => navigate(id)} />}
+          <section className="ma-branch">
+            <div className="ma-section-heading"><h3>{copy.browse}</h3><span>{numbers.format(view.page.total)}</span></div>
+            {view.page.items.length > 0 ? <ul className="ma-entry-list">
+              {view.page.items.map(node => <EntryRow key={node.id} entry={node} locale={locale} current={node.id === selected?.id}
+                onClick={() => chooseCanvas(node.id)} />)}
+            </ul> : <p className="ma-muted">{copy.empty}</p>}
+            <Pager locale={locale} offset={view.offset} nextOffset={view.page.nextOffset}
+              total={view.page.total} shown={view.page.items.length} busy={busy}
+              previous={() => setLocation({ ...location, offsets: location.offsets.slice(0, -1) })}
+              next={() => setLocation({ ...location, offsets: [...location.offsets, view.page.nextOffset!] })} />
+          </section>
+        </aside>
+      </div>
+    </> : <div className="ma-initial" role="status">
+      <Icon name="globe" />
+      <p>{noSource || overview?.layers.length === 0 ? copy.noCatalogue : failed ? copy.requestError : copy.loading}</p>
+      {(noSource || failed) && <button type="button" onClick={() => setRetry(value => value + 1)}>{copy.retry}</button>}
+    </div>}
+    {view && failed && <div className="ma-alert" role="status">
+      {copy.requestError}<button type="button" onClick={() => setRetry(value => value + 1)}>{copy.retry}</button>
+    </div>}
+  </section>;
+}

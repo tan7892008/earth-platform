@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-11-26T08:00:00Z",
+  "nodes": [
+    {"id":"class-a","kind":"class","names":{"de":"Testklasse","ru":"Тестовый класс","en":"Test class"},"code":"1","parents":[]},
+    {"id":"division-a","kind":"division","names":{"de":"Testabteilung","ru":"Тестовый раздел","en":"Test division"},"code":"1.A","parents":["class-a"]},
+    {"id":"subdivision-a","kind":"subdivision","names":{"de":"Testunterabteilung","ru":"Тестовый подраздел","en":"Test subdivision"},"code":"1.AA","parents":["division-a"]},
+    {"id":"supergroup-a","kind":"supergroup","names":{"de":"Testsupergruppe","ru":"Тестовая супергруппа","en":"Test supergroup"},"parents":[]},
+    {"id":"group-b","kind":"group","names":{"de":"Testgruppe B","en":"Test group B"},"parents":[]},
+    {"id":"subgroup-a","kind":"subgroup","names":{"de":"Testuntergruppe","ru":"Тестовая подгруппа","en":"Test subgroup"},"parents":["supergroup-a","group-b"]},
+    {"id":"series-a","kind":"system","names":{"de":"Testreihe","ru":"Тестовый ряд","en":"Test series"},"parents":[],"relationType":"Mischkristall-/Solid-Solution-Serie"}
+  ],
+  "minerals": [
+    {"id":"exampleite","slug":"exampleite","kind":"mineral","names":{"de":"Beispielit","ru":"Примерит","en":"Exampleite"},"aliases":["Exámple Stone"],"strunzCode":"1.AA.01","strunzIds":["class-a","division-a","subdivision-a"],"groupIds":["subgroup-a"],"systemIds":["series-a"],"baseIds":[]},
+    {"id":"sampleite","slug":"sampleite","kind":"mineral","names":{"de":"Musterit","ru":"Образцит","en":"Sampleite"},"strunzIds":[],"groupIds":[],"systemIds":["series-a"],"baseIds":[]},
+    {"id":"example-variety","slug":"example-variety","kind":"variety","names":{"de":"Beispiel-Varietät","ru":"Тестовая разновидность","en":"Example variety"},"strunzIds":[],"groupIds":[],"systemIds":[],"baseIds":["exampleite"]}
+  ],
+  "pending": [
+    {"id":"record-z","slug":"record-z","names":{"de":"Eintrag Z","en":"Record Z"},"reviewState":"pending","baseIds":[],"nodeIds":[]}
+  ]
+}
