@@ -6,6 +6,8 @@ import type {
 import { atlasCopy } from './copy.ts';
 import { Icon } from './Icons.tsx';
 import { AtlasCanvas } from './AtlasCanvas.tsx';
+import { ImaPicker, MineralAddresses, useImaCoverage } from './AtlasIma.tsx';
+import type { ImaSelection } from './AtlasIma.tsx';
 import { AtlasSearch } from './AtlasSearch.tsx';
 import { DetailCard, EntryRow, Pager, Relationships } from './AtlasPanel.tsx';
 
@@ -17,10 +19,11 @@ export interface AtlasProps {
   initialLayer?: string;
 }
 
-type Location = { layer: string | null; id: string | null; via?: string[]; offsets: number[] };
-type AtlasView = { context: AtlasContext; path: AtlasNode[]; scope: AtlasNode[]; page: AtlasPage<AtlasNode>; offset: number };
+type Location = { layer: string | null; id: string | null; via?: string[]; offsets: number[]; manualPage?: boolean };
+type AtlasView = { context: AtlasContext; path: AtlasNode[]; scope: AtlasNode[]; page: AtlasPage<AtlasNode>; offsets: number[] };
 const noRelations: AtlasRelation[] = [];
 const languages = { ru: 'Русский', de: 'Deutsch', en: 'English' };
+const mineralKinds = new Set(['mineral', 'variety', 'pending']);
 
 function useCatalogue(provider: AtlasDataProvider, locale: AtlasLocale, retry: number) {
   const [packet, setPacket] = useState<{ overview: AtlasOverview; provider: AtlasDataProvider }>();
@@ -52,13 +55,21 @@ function useView(provider: AtlasDataProvider, locale: AtlasLocale, layer: string
       const preferred = location.via;
       const path = location.id ? await provider.locate(context, location.id, abort.signal, preferred) || [] : [];
       const target = path.at(-1);
-      const isLeaf = target && ['mineral', 'variety', 'pending'].includes(target.kind) && target.childCount === 0;
+      const isLeaf = target && mineralKinds.has(target.kind) && target.childCount === 0;
       const scope = isLeaf ? path.slice(0, -1) : path;
-      const offset = location.offsets.at(-1)!;
-      const page = await provider.getChildren(context, scope.at(-1)?.id || null, offset, abort.signal);
+      const parent = scope.at(-1)?.id || null;
+      let offsets = location.offsets;
+      let page = await provider.getChildren(context, parent, offsets.at(-1)!, abort.signal);
+      const firstWindow = page.nextOffset;
+      if (!location.manualPage && isLeaf && firstWindow && target.slot >= firstWindow && target.slot < page.total) {
+        const pageIndex = Math.floor(target.slot / firstWindow);
+        const targetOffset = pageIndex * firstWindow;
+        page = await provider.getChildren(context, parent, targetOffset, abort.signal);
+        offsets = Array.from({ length: pageIndex + 1 }, (_, index) => index * firstWindow);
+      }
       if (page.items.length > 48) throw new RangeError('Atlas pages must contain at most 48 nodes');
       if (!abort.signal.aborted) setResult({
-        provider, view: { context, path, scope, offset, page },
+        provider, view: { context, path, scope, offsets, page },
       });
     }
     void load().catch(() => { if (!abort.signal.aborted) setFailed(true); }).finally(() => {
@@ -83,7 +94,7 @@ function useDetail(provider: AtlasDataProvider, context: AtlasContext | undefine
   return packet?.key === key ? packet : undefined;
 }
 
-export function Atlas({ provider, locale, onLocaleChange, initialMode = 'globe', initialLayer }: AtlasProps) {
+export function Atlas({ provider, locale, onLocaleChange, initialMode = 'map', initialLayer }: AtlasProps) {
   const copy = atlasCopy[locale];
   const [mode, setMode] = useState(initialMode);
   const [location, setLocation] = useState<Location>({ layer: initialLayer || null, id: null, offsets: [0] });
@@ -91,6 +102,7 @@ export function Atlas({ provider, locale, onLocaleChange, initialMode = 'globe',
   const [relationshipId, setRelationshipId] = useState<string | null>(null);
   const [crystalId, setCrystalId] = useState<string | null>(null);
   const [overlay, setOverlay] = useState<AtlasRelation[]>([]);
+  const [imaSelection, setImaSelection] = useState<ImaSelection>();
   const breadcrumbs = useRef<HTMLElement>(null);
   const { overview, failed: noSource } = useCatalogue(provider, locale, retry);
   const currentLayer = (overview?.layers.some(layer => layer.id === location.layer) && location.layer)
@@ -106,11 +118,18 @@ export function Atlas({ provider, locale, onLocaleChange, initialMode = 'globe',
   const searchContext = useMemo(() => currentLayer ? { locale, layer: currentLayer } : undefined, [locale, currentLayer]);
   const canvasEntries = useMemo(() => {
     if (!view) return [];
-    if (selected && selected.id !== view.scope.at(-1)?.id && !view.page.items.some(node => node.id === selected.id)) {
+    if (selected && selected.id !== view.scope.at(-1)?.id && !view.page.items.some(node => node.id === selected.id)
+      && (mode !== 'map' || !location.manualPage)) {
       return [...view.page.items, selected];
     }
     return view.page.items;
-  }, [view, selected]);
+  }, [view, selected, mode, location.manualPage]);
+  const hasBothAddresses = Boolean(overview?.layers.some(layer => layer.id === 'strunz') && overview.layers.some(layer => layer.id === 'ima'));
+  const imaAvailable = Boolean(mode === 'map' && currentLayer === 'strunz' && hasBothAddresses && provider.searchImaGroups && provider.getImaCoverage);
+  const visibleIds = useMemo(() => [...new Set([
+    ...canvasEntries.map(node => node.id), ...view?.scope.slice(-1).map(node => node.id) || [],
+  ])], [canvasEntries, view?.scope]);
+  const ima = useImaCoverage(provider, locale, imaAvailable ? imaSelection?.id : undefined, visibleIds);
   const numbers = new Intl.NumberFormat(locale);
 
   function navigate(id: string | null, via?: string[], layer = currentLayer) {
@@ -133,7 +152,7 @@ export function Atlas({ provider, locale, onLocaleChange, initialMode = 'globe',
 
   function switchLayer(layer: string) {
     const knownKind = selected?.id === location.id ? selected.kind : undefined;
-    const identity = !knownKind || ['mineral', 'variety', 'pending'].includes(knownKind) ? location.id : null;
+    const identity = !knownKind || mineralKinds.has(knownKind) ? location.id : null;
     navigate(identity, undefined, layer);
   }
 
@@ -160,12 +179,16 @@ export function Atlas({ provider, locale, onLocaleChange, initialMode = 'globe',
           <Icon name={value} /><span>{copy.modes[value]}</span>
         </button>)}
       </div>
-      {overview && currentLayer && <label className="ma-classification">
-        <span>{copy.coordinateSystem}</span>
-        <select aria-label={copy.coordinateSystem} value={currentLayer} onChange={event => switchLayer(event.target.value)}>
-          {overview.layers.map(layer => <option key={layer.id} value={layer.id}>{atlasName(layer.names, locale) || layer.id}</option>)}
-        </select>
-      </label>}
+      <div className="ma-view-tools">
+        {overview && currentLayer && <label className="ma-classification">
+          <span>{copy.coordinateSystem}</span>
+          <select aria-label={copy.coordinateSystem} value={currentLayer} onChange={event => switchLayer(event.target.value)}>
+            {overview.layers.map(layer => <option key={layer.id} value={layer.id}>{atlasName(layer.names, locale) || layer.id}</option>)}
+          </select>
+        </label>}
+        {imaAvailable && <ImaPicker locale={locale} provider={provider} selection={imaSelection} match={ima.group}
+          loading={ima.loading} failed={ima.failed} onSelect={setImaSelection} />}
+      </div>
     </div>
     {view ? <>
       <nav className="ma-breadcrumbs" aria-label={copy.address} ref={breadcrumbs}>
@@ -182,14 +205,18 @@ export function Atlas({ provider, locale, onLocaleChange, initialMode = 'globe',
       </nav>
       <div className="ma-workspace" aria-busy={busy}>
         <AtlasCanvas locale={locale} mode={mode} entries={canvasEntries} scope={view.scope}
-          focusId={selected?.id || null} viewKey={JSON.stringify([view.context.layer, ...view.path.map(node => node.id)])}
+          focusId={selected?.id || null}
+          viewKey={JSON.stringify([view.context.layer, ...view.path.map(node => node.id), mode === 'map' ? view.offsets.at(-1) : 0])}
           canGoUp={view.path.length > 0} onPick={chooseCanvas} onUp={goUp} busy={busy}
           onInspect={() => { if (selected) setCrystalId(selected.id); }}
-          relations={relationOpen ? overlay : noRelations} />
+          relations={relationOpen ? overlay : noRelations} imaCounts={ima.counts} />
         <aside className="ma-panel" aria-label={copy.browse}>
           {selected ? <DetailCard key={selected.id} entry={selected} locale={locale} detail={detail?.data} failed={Boolean(detail?.failed)}
             canShowRelations={mayShowRelations} relationsOpen={relationOpen}
             viewer={crystalId === selected.id} toggleViewer={() => setCrystalId(crystalId === selected.id ? null : selected.id)}
+            addresses={hasBothAddresses && mineralKinds.has(selected.kind) && (view.context.layer === 'strunz' || view.context.layer === 'ima')
+              && <MineralAddresses provider={provider} locale={locale} id={selected.id} layer={view.context.layer} path={view.path}
+                activeGroup={imaSelection?.id} onShowGroup={imaAvailable ? setImaSelection : undefined} />}
             toggleRelations={() => setRelationshipId(relationOpen ? null : selected.id)} /> : <div className="ma-panel-overview">
             <h2>{copy.overview}</h2>
             <p>{numbers.format(count)} {copy.records}</p>
@@ -203,14 +230,17 @@ export function Atlas({ provider, locale, onLocaleChange, initialMode = 'globe',
             context={view.context} id={selected.id} onOverlay={setOverlay} onPick={id => navigate(id)} />}
           <section className="ma-branch">
             <div className="ma-section-heading"><h3>{copy.browse}</h3><span>{numbers.format(view.page.total)}</span></div>
+            {ima.counts && view.scope.at(-1) && <p className="ma-area-count">
+              {copy.imaInArea} <strong>{numbers.format(ima.counts.get(view.scope.at(-1)!.id)?.count || 0)}</strong>
+            </p>}
             {view.page.items.length > 0 ? <ul className="ma-entry-list">
               {view.page.items.map(node => <EntryRow key={node.id} entry={node} locale={locale} current={node.id === selected?.id}
-                onClick={() => chooseCanvas(node.id)} />)}
+                ima={ima.counts?.get(node.id)} onClick={() => chooseCanvas(node.id)} />)}
             </ul> : <p className="ma-muted">{copy.empty}</p>}
-            <Pager locale={locale} offset={view.offset} nextOffset={view.page.nextOffset}
+            <Pager locale={locale} offset={view.offsets.at(-1)!} nextOffset={view.page.nextOffset}
               total={view.page.total} shown={view.page.items.length} busy={busy}
-              previous={() => setLocation({ ...location, offsets: location.offsets.slice(0, -1) })}
-              next={() => setLocation({ ...location, offsets: [...location.offsets, view.page.nextOffset!] })} />
+              previous={() => setLocation({ ...location, offsets: view.offsets.slice(0, -1), manualPage: true })}
+              next={() => setLocation({ ...location, offsets: [...view.offsets, view.page.nextOffset!], manualPage: true })} />
           </section>
         </aside>
       </div>

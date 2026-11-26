@@ -8,7 +8,7 @@ test('search finds a mineral and the lens and language switches preserve its ide
   await expect(page.getByRole('heading', { name: 'Примерит', exact: true })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Минералогический адрес' })).toContainText('Тестовый подраздел');
   await expect(page.locator('.ma-stage')).toHaveAttribute('data-camera-focus', 'exampleite');
-  for (const [button, mode] of [['Дерево', 'tree'], ['Вселенная', 'universe'], ['Глобус', 'globe']]) {
+  for (const [button, mode] of [['Дерево', 'tree'], ['Вселенная', 'universe'], ['Глобус', 'globe'], ['Карта', 'map']]) {
     await page.getByRole('button', { name: button, exact: true }).click();
     await expect(page.locator('.ma-stage')).toHaveAttribute('data-mode', mode!);
     await expect(page.getByRole('heading', { name: 'Примерит', exact: true })).toBeVisible();
@@ -107,4 +107,37 @@ test('preview endpoint bounds replies and rejects a repeated argument', async ({
   expect(overview.ok()).toBe(true);
   expect((await overview.json()).pendingCount).toBe(1);
   expect((await request.get(api + 'search?locale=ru&layer=ima&q=a&q=b')).status()).toBe(400);
+  const nodes = Array.from({ length: 51 }, (_, index) => 'node-' + index).join('/');
+  expect((await request.get(api + 'ima-coverage?locale=ru&group=supergroup-a&nodes=' + nodes)).status()).toBe(400);
+});
+
+test('the same IMA group highlights two Strunz cells without moving them and reaches a card with both addresses', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const stage = page.locator('.ma-stage');
+  await expect(stage).toHaveAttribute('data-mode', 'map');
+  const first = stage.locator('[data-node-id="class-a"]');
+  const second = stage.locator('[data-node-id="class-b"]');
+  await expect(first).toBeVisible();
+  await expect(second).toBeVisible();
+  const formerPosition = await first.getAttribute('style');
+  await page.getByRole('button', { name: 'Подсветка IMA', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Группа IMA или минерал' }).fill('Примерит');
+  await page.getByRole('button', { name: /Тестовая супергруппа/ }).click();
+  await expect(first).toHaveAttribute('data-ima-count', '1');
+  await expect(second).toHaveAttribute('data-ima-count', '1');
+  await expect(first).toHaveAttribute('style', formerPosition!);
+  await expect(stage.locator('[data-node-id="@unplaced"]')).toHaveAttribute('data-ima-count', '0');
+  await second.click();
+  await expect(stage.locator('[data-node-id="crossite"]')).toHaveAttribute('data-ima-member', 'true');
+  await page.locator('.ma-panel').getByRole('button', { name: /Перекрёстит/ }).click();
+  const addresses = page.getByRole('region', { name: 'Адреса минерала' });
+  await expect(addresses).toContainText('Второй класс');
+  await expect(addresses).toContainText('Тестовая подгруппа');
+  const subgroup = addresses.getByRole('button', { name: 'Тестовая подгруппа' });
+  await subgroup.click();
+  await expect(subgroup).toHaveAttribute('aria-pressed', 'true');
+  await expect(stage).toHaveAttribute('data-camera-focus', 'crossite');
+  await page.getByRole('button', { name: 'Снять подсветку IMA', exact: true }).click();
+  await expect(stage.locator('[data-node-id="crossite"]')).not.toHaveAttribute('data-ima-member', 'true');
 });

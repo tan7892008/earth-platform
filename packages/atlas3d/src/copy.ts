@@ -11,6 +11,8 @@ interface Copy {
   reviewModel: string; photo: string; relations: string; noRelations: string; relationMembers: string;
   chemical: string; structural: string; other: string; modes: Record<AtlasMode, string>;
   locale: string; legend: string; choose: string; viewOptions: string; navigationHelp: string;
+  imaOverlay: string; imaSearch: string; imaClear: string; imaMembers: string; imaMember: string;
+  imaInArea: string; mineralAddresses: string; imaRoute: string; noImaRoute: string;
   statuses: Record<AtlasReviewState, string>;
 }
 
@@ -27,9 +29,12 @@ export const atlasCopy: Record<AtlasLocale, Copy> = {
     openStructure: 'Открыть 3D', closeStructure: 'Закрыть 3D', cif: 'Скачать CIF', baseStructure: 'Модель базового минерала',
     reviewModel: 'Модель с отметкой научной проверки', photo: 'Фотография минерала', relations: 'Научные связи',
     noRelations: 'Опубликованных связей для этой записи нет.', relationMembers: 'Связанные записи',
-    chemical: 'Химические', structural: 'Структурные', other: 'Другие', modes: { globe: 'Глобус', tree: 'Дерево', universe: 'Вселенная' },
+    chemical: 'Химические', structural: 'Структурные', other: 'Другие', modes: { map: 'Карта', globe: 'Глобус', tree: 'Дерево', universe: 'Вселенная' },
     locale: 'Язык', legend: 'Обозначения', choose: 'Выберите область или найдите минерал по названию.',
     viewOptions: 'Вид атласа', navigationHelp: 'Вращайте сцену перетаскиванием. Приближайте, чтобы открыть следующий уровень.',
+    imaOverlay: 'Подсветка IMA', imaSearch: 'Группа IMA или минерал', imaClear: 'Снять подсветку IMA',
+    imaMembers: 'Участники IMA', imaMember: 'Участник группы IMA', imaInArea: 'Участники IMA в этой области',
+    mineralAddresses: 'Адреса минерала', imaRoute: 'Путь IMA', noImaRoute: 'Адрес IMA не опубликован',
     statuses: { pending: 'Ожидает проверки', 'in-review': 'На проверке', deferred: 'Отложено' },
   },
   de: {
@@ -44,9 +49,12 @@ export const atlasCopy: Record<AtlasLocale, Copy> = {
     openStructure: '3D öffnen', closeStructure: '3D schließen', cif: 'CIF herunterladen', baseStructure: 'Struktur des Basisminerals',
     reviewModel: 'Modell mit wissenschaftlichem Prüfhinweis', photo: 'Mineralfoto', relations: 'Wissenschaftliche Beziehungen',
     noRelations: 'Für diesen Eintrag sind keine Beziehungen veröffentlicht.', relationMembers: 'Verknüpfte Einträge',
-    chemical: 'Chemisch', structural: 'Strukturell', other: 'Weitere', modes: { globe: 'Globus', tree: 'Baum', universe: 'Universum' },
+    chemical: 'Chemisch', structural: 'Strukturell', other: 'Weitere', modes: { map: 'Karte', globe: 'Globus', tree: 'Baum', universe: 'Universum' },
     locale: 'Sprache', legend: 'Legende', choose: 'Wählen Sie einen Bereich oder suchen Sie nach einem Mineralnamen.',
     viewOptions: 'Atlasansicht', navigationHelp: 'Ziehen zum Drehen. Beim Hineinzoomen öffnet sich die nächste Ebene.',
+    imaOverlay: 'IMA hervorheben', imaSearch: 'IMA-Gruppe oder Mineral', imaClear: 'IMA-Hervorhebung entfernen',
+    imaMembers: 'IMA-Mitglieder', imaMember: 'Mitglied der IMA-Gruppe', imaInArea: 'IMA-Mitglieder in diesem Bereich',
+    mineralAddresses: 'Adressen des Minerals', imaRoute: 'IMA-Pfad', noImaRoute: 'Keine veröffentlichte IMA-Adresse',
     statuses: { pending: 'Prüfung ausstehend', 'in-review': 'In Prüfung', deferred: 'Zurückgestellt' },
   },
   en: {
@@ -61,9 +69,12 @@ export const atlasCopy: Record<AtlasLocale, Copy> = {
     openStructure: 'Open 3D', closeStructure: 'Close 3D', cif: 'Download CIF', baseStructure: 'Structure of the base mineral',
     reviewModel: 'Model with a scientific review note', photo: 'Mineral photograph', relations: 'Scientific relationships',
     noRelations: 'There are no published relationships for this record.', relationMembers: 'Related records',
-    chemical: 'Chemical', structural: 'Structural', other: 'Other', modes: { globe: 'Globe', tree: 'Tree', universe: 'Universe' },
+    chemical: 'Chemical', structural: 'Structural', other: 'Other', modes: { map: 'Map', globe: 'Globe', tree: 'Tree', universe: 'Universe' },
     locale: 'Language', legend: 'Legend', choose: 'Choose an area or find a mineral by name.',
     viewOptions: 'Atlas view', navigationHelp: 'Drag to rotate. Zoom in to reveal the next level.',
+    imaOverlay: 'Highlight IMA', imaSearch: 'IMA group or mineral', imaClear: 'Clear IMA highlight',
+    imaMembers: 'IMA members', imaMember: 'Member of the IMA group', imaInArea: 'IMA members in this area',
+    mineralAddresses: 'Mineral addresses', imaRoute: 'IMA path', noImaRoute: 'No published IMA address',
     statuses: { pending: 'Awaiting review', 'in-review': 'In review', deferred: 'Deferred' },
   },
 };

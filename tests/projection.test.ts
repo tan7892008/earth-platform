@@ -72,3 +72,36 @@ test('invalid cyclic navigation is rejected at source loading', () => {
   input.nodes.find((node: {id: string}) => node.id === 'group-b').parents = ['group-b'];
   assert.throws(() => createProjectionProvider(input), /cycle/i);
 });
+
+test('one IMA supergroup counts members across Strunz classes without colouring the base variety', async () => {
+  const data = createProjectionProvider(fixture());
+  const view = await data.getImaCoverage!('en', 'supergroup-a',
+    ['class-a', 'class-b', 'exampleite', 'example-variety', 'sampleite'], signal);
+  assert.equal(view?.group.memberCount, 2);
+  assert.deepEqual(view?.entries.map(({ id, count, member }) => [id, count, member]),
+    [['class-a', 1, false], ['class-b', 1, false], ['exampleite', 1, true]]);
+});
+
+test('the same member reached along two routes contributes once to a Strunz area', async () => {
+  const input = fixture();
+  input.nodes.push({
+    id: 'division-a-secondary', kind: 'division', names: { de: 'Secondary branch' }, code: '1.B', parents: ['class-a'],
+  });
+  input.minerals[0].strunzIds.push('division-a-secondary');
+  input.pending[0].nodeIds.push('subgroup-a');
+  const data = createProjectionProvider(input);
+  const view = await data.getImaCoverage!('en', 'supergroup-a',
+    ['class-a', 'division-a', 'division-a-secondary', 'record-z'], signal);
+  assert.deepEqual(view?.entries.map(({ id, count }) => [id, count]),
+    [['class-a', 1], ['division-a', 1], ['division-a-secondary', 1]]);
+  assert.equal(await data.getImaCoverage!('en', 'series-a', ['class-a'], signal), null);
+});
+
+test('a localized mineral name can find its IMA supergroup', async () => {
+  const data = createProjectionProvider(fixture());
+  const byGroup = await data.searchImaGroups!('ru', 'Тестовая супергруппа', signal);
+  assert.equal(byGroup[0]?.id, 'supergroup-a');
+  const byMember = await data.searchImaGroups!('ru', 'Примерит', signal);
+  assert.equal(byMember[0]?.id, 'supergroup-a');
+  assert.ok(byMember.every(item => item.memberCount === 2));
+});

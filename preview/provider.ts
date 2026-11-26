@@ -1,5 +1,5 @@
 import type {
-  AtlasContext, AtlasDataProvider, AtlasDetail, AtlasHit, AtlasNode, AtlasOverview, AtlasPage, AtlasRelation,
+  AtlasContext, AtlasDataProvider, AtlasDetail, AtlasHit, AtlasImaCoverage, AtlasImaGroup, AtlasNode, AtlasOverview, AtlasPage, AtlasRelation,
 } from '@mineralia/atlas3d/contract';
 
 type Query = Record<string, string | number | null | undefined>;
@@ -23,4 +23,8 @@ export const previewProvider: AtlasDataProvider = {
   getDetail: (context, id, signal) => request<AtlasDetail | null>('detail', { ...args(context), id }, signal),
   getRelations: (context, id, offset, signal) => request<AtlasPage<AtlasRelation>>('relations', { ...args(context), id, offset }, signal),
   getRelationMembers: (context, id, system, offset, signal) => request<AtlasPage<AtlasHit>>('members', { ...args(context), id, system, offset }, signal),
+  searchImaGroups: (locale, q, signal) => request<AtlasImaGroup[]>('ima-groups', { locale, q }, signal),
+  getImaCoverage: (locale, group, visible, signal) => request<AtlasImaCoverage | null>('ima-coverage', {
+    locale, group, nodes: visible.length ? visible.join('/') : undefined,
+  }, signal),
 };

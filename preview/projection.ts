@@ -4,6 +4,8 @@ import type {
   AtlasContext, AtlasDataProvider, AtlasDetail, AtlasHit, AtlasKind, AtlasLayer, AtlasNode,
   AtlasPage, AtlasRelation,
 } from '../packages/atlas3d/src/contract.ts';
+import { createImaOverlay } from './ima-overlay.ts';
+import { normalizeSearchTerm, searchRank } from './search-terms.ts';
 
 const unplacedId = '@unplaced';
 const pageSize = 36;
@@ -136,12 +138,11 @@ function windowOf<T, U>(items: readonly T[], offset: number, summarize: (item: T
   };
 }
 
-const normalize = (value: string) => value.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').replaceAll('ß', 'ss').trim();
 function searchTerms(entry: DisplayEntry) {
   const aliases = 'strunzIds' in entry ? entry.aliases || [] : [];
   const code = 'parents' in entry ? entry.code : 'strunzCode' in entry ? entry.strunzCode : undefined;
   const original = 'properties' in entry ? entry.properties?.originalName : undefined;
-  return [...new Set([...Object.values(entry.names), ...aliases, code, original].flatMap(value => value ? [normalize(value)] : []))];
+  return [...new Set([...Object.values(entry.names), ...aliases, code, original].flatMap(value => value ? [normalizeSearchTerm(value)] : []))];
 }
 
 function entryHit(entry: DisplayEntry, context: AtlasContext): AtlasHit {
@@ -199,6 +200,7 @@ export function createProjectionProvider(input: unknown, options: ProjectionOpti
   }
 
   return {
+    ...createImaOverlay(data.nodes, data.minerals, indexes.get('strunz')!.parents, terms),
     async getOverview(_locale, signal) {
       signal.throwIfAborted();
       return overview;
@@ -235,17 +237,12 @@ export function createProjectionProvider(input: unknown, options: ProjectionOpti
     },
     async search(context, query, signal) {
       const index = indexFor(context, signal);
-      const wanted = normalize(query);
+      const wanted = normalizeSearchTerm(query);
       if (!wanted || wanted.length > 160) return [];
       const matches: { hit: AtlasHit; rank: number }[] = [];
       for (const entry of index.entries.values()) {
         if (entry.kind === 'unplaced') continue;
-        let rank = 3;
-        for (const term of terms.get(entry.id) || []) {
-          if (term === wanted) { rank = 0; break; }
-          if (term.startsWith(wanted)) rank = 1;
-          else if (rank > 1 && term.includes(wanted)) rank = 2;
-        }
+        const rank = searchRank(terms.get(entry.id) || [], wanted);
         if (rank === 3) continue;
         matches.push({ hit: entryHit(entry, context), rank });
       }

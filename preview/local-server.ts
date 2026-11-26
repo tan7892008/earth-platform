@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { openSync, closeSync, fstatSync, readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
-import { atlasLocales } from '../packages/atlas3d/src/contract.ts';
+import { atlasImaCoverageLimit, atlasLocales } from '../packages/atlas3d/src/contract.ts';
 import type { AtlasDataProvider, AtlasLocale } from '../packages/atlas3d/src/contract.ts';
 import { createProjectionProvider } from './projection.ts';
 import type { ProjectionOptions } from './projection.ts';
@@ -17,6 +17,8 @@ const previewOperations = {
   detail: ['locale', 'layer', 'id'],
   relations: ['locale', 'layer', 'id', 'offset'],
   members: ['locale', 'layer', 'id', 'system', 'offset'],
+  'ima-groups': ['locale', 'q'],
+  'ima-coverage': ['locale', 'group', 'nodes'],
 } as const;
 
 function origin(value?: string): URL | undefined {
@@ -90,6 +92,8 @@ export function atlasMiddleware(provider: AtlasDataProvider | undefined) {
       const layer = q.get('layer');
       const id = q.get('id');
       const system = q.get('system');
+      const group = q.get('group');
+      const visible = q.get('nodes')?.split('/') || [];
       const parent = q.get('parent');
       const rawOffset = q.get('offset') || '0';
       const offset = Number(rawOffset);
@@ -97,9 +101,11 @@ export function atlasMiddleware(provider: AtlasDataProvider | undefined) {
       const query = q.get('q') || '';
       if ([...q.keys()].some(key => !params.includes(key) || q.getAll(key).length !== 1)
         || !atlasLocales.includes(locale)
-        || (operation !== 'overview' && layer !== 'strunz' && layer !== 'ima')
+        || (params.includes('layer') && layer !== 'strunz' && layer !== 'ima')
         || (params.includes('id') && !isId(id))
         || (params.includes('system') && !isId(system))
+        || (params.includes('group') && !isId(group))
+        || visible.length > atlasImaCoverageLimit || visible.some(part => !isId(part))
         || (parent !== null && !isId(parent))
         || !/^\d{1,6}$/.test(rawOffset) || query.length > 160
         || (path && (path.length > 64 || path.some(part => !isId(part))))) {
@@ -116,6 +122,8 @@ export function atlasMiddleware(provider: AtlasDataProvider | undefined) {
         case 'detail': reply(200, await provider.getDetail(context, id!, signal)); break;
         case 'relations': reply(200, await provider.getRelations!(context, id!, offset, signal)); break;
         case 'members': reply(200, await provider.getRelationMembers!(context, id!, system!, offset, signal)); break;
+        case 'ima-groups': reply(200, await provider.searchImaGroups!(locale, query, signal)); break;
+        case 'ima-coverage': reply(200, await provider.getImaCoverage!(locale, group!, visible, signal)); break;
       }
     }
     void run().catch(() => { if (!abort.signal.aborted) reply(500, { error: 'catalog-request' }); });

@@ -8,11 +8,48 @@ export interface ScenePoint {
   node: AtlasNode;
   position: Vec3;
   role: 'scope' | 'child';
+  cell?: { width: number; depth: number; height: number };
 }
 
 export interface AtlasLayout {
   points: ScenePoint[];
   lines: [Vec3, Vec3][];
+  home?: Vec3;
+  mapExtent?: { width: number; depth: number };
+}
+
+function mapLayout(scope: AtlasNode[], entries: AtlasNode[]): AtlasLayout {
+  const parent = scope.at(-1);
+  const columns = Math.min(6, Math.max(1, Math.ceil(Math.sqrt(entries[0]?.siblings || 1))));
+  const stepX = 2.05;
+  const stepZ = 1.78;
+  const rows = entries.map(entry => Math.floor(entry.slot / columns));
+  const firstRow = rows.length ? Math.min(...rows) : 0;
+  const lastRow = rows.length ? Math.max(...rows) : 0;
+  const points: ScenePoint[] = [];
+  if (parent) {
+    points.push({
+      node: parent, role: 'scope', position: [0, 0.4, firstRow * stepZ - 1.9],
+      cell: { width: 2.28, depth: 1.2, height: 0.29 },
+    });
+  }
+  const seen = new Set(parent ? [parent.id] : []);
+  for (const node of entries) {
+    if (seen.has(node.id)) continue;
+    seen.add(node.id);
+    const height = node.childCount ? 0.24 : 0.12;
+    points.push({
+      node, role: 'child',
+      position: [(node.slot % columns - (columns - 1) / 2) * stepX, height + 0.11, Math.floor(node.slot / columns) * stepZ],
+      cell: { width: stepX - 0.16, depth: stepZ - 0.16, height },
+    });
+  }
+  return {
+    points,
+    lines: [],
+    home: [0, 0.14, (firstRow + lastRow) / 2 * stepZ - (parent ? 0.4 : 0)],
+    mapExtent: { width: Math.max(columns * stepX, parent ? 2.28 : 0), depth: (lastRow - firstRow + 1) * stepZ + (parent ? 1.9 : 0) },
+  };
 }
 
 function globeSlot({ slot, siblings }: AtlasNode): Vec3 {
@@ -41,6 +78,7 @@ function universeSlot({ slot, siblings }: AtlasNode): Vec3 {
 }
 
 export function layoutAtlas(mode: AtlasMode, scope: AtlasNode[], entries: AtlasNode[], focusId: string | null): AtlasLayout {
+  if (mode === 'map') return mapLayout(scope, entries);
   const centre: Vec3 = mode === 'globe' ? [0, 0, globeRadius + 0.25] : mode === 'tree' ? [0, 1.9, 0] : [0, 0, 0.65];
   const points: ScenePoint[] = [];
   const lines: AtlasLayout['lines'] = [];

@@ -1,11 +1,14 @@
 export const atlasLocales = ['ru', 'de', 'en'] as const;
-export const atlasModes = ['globe', 'tree', 'universe'] as const;
+export const atlasModes = ['map', 'globe', 'tree', 'universe'] as const;
+export const atlasImaKinds = ['family', 'supergroup', 'group', 'subgroup'] as const;
+export const atlasImaCoverageLimit = 50;
 
 export type AtlasLocale = typeof atlasLocales[number];
 export type AtlasMode = typeof atlasModes[number];
+export type AtlasImaKind = typeof atlasImaKinds[number];
 export type AtlasNames = Partial<Record<AtlasLocale, string>>;
 export type AtlasKind =
-  | 'class' | 'division' | 'subdivision' | 'family' | 'supergroup' | 'group' | 'subgroup'
+  | 'class' | 'division' | 'subdivision' | AtlasImaKind
   | 'mineral' | 'variety' | 'pending' | 'unplaced';
 export type AtlasReviewState = 'pending' | 'in-review' | 'deferred';
 
@@ -76,6 +79,25 @@ export interface AtlasRelation {
   memberCount: number;
 }
 
+export interface AtlasImaGroup extends AtlasHit {
+  kind: AtlasImaKind;
+  memberCount: number;
+}
+
+export interface AtlasImaCount {
+  id: string;
+  /** Unique members reached through this node's Strunz navigation routes. */
+  count: number;
+  /** This record itself has an explicit membership or belongs to a subgroup. */
+  member: boolean;
+}
+
+export interface AtlasImaCoverage {
+  group: AtlasImaGroup;
+  /** Positive counts only, restricted to requested node IDs. */
+  entries: AtlasImaCount[];
+}
+
 export interface AtlasDataProvider {
   getOverview(locale: AtlasLocale, signal: AbortSignal): Promise<AtlasOverview>;
   getChildren(context: AtlasContext, parentId: string | null, offset: number, signal: AbortSignal): Promise<AtlasPage<AtlasNode>>;
@@ -84,8 +106,14 @@ export interface AtlasDataProvider {
   getDetail(context: AtlasContext, id: string, signal: AbortSignal): Promise<AtlasDetail | null>;
   getRelations?(context: AtlasContext, id: string, offset: number, signal: AbortSignal): Promise<AtlasPage<AtlasRelation>>;
   getRelationMembers?(context: AtlasContext, id: string, systemId: string, offset: number, signal: AbortSignal): Promise<AtlasPage<AtlasHit>>;
+  searchImaGroups?(locale: AtlasLocale, query: string, signal: AbortSignal): Promise<AtlasImaGroup[]>;
+  getImaCoverage?(locale: AtlasLocale, groupId: string, visibleIds: readonly string[], signal: AbortSignal): Promise<AtlasImaCoverage | null>;
 }
 
 export function atlasName(names: AtlasNames, locale: AtlasLocale): string {
   return names[locale] || names.de || names.en || names.ru || '';
+}
+
+export function isAtlasImaKind(kind: AtlasKind | 'system'): kind is AtlasImaKind {
+  return atlasImaKinds.some(value => value === kind);
 }

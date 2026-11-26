@@ -1,11 +1,11 @@
 import {
-  AmbientLight, BufferGeometry, Color, DirectionalLight, Float32BufferAttribute, Group, InstancedMesh,
+  AmbientLight, BoxGeometry, BufferGeometry, Color, DirectionalLight, Float32BufferAttribute, Group, InstancedMesh,
   LineBasicMaterial, LineSegments, Mesh, MeshStandardMaterial, Object3D, OctahedronGeometry,
-  PerspectiveCamera, Points, PointsMaterial, Quaternion, Scene, ShaderMaterial, SphereGeometry, Spherical, Vector3,
+  PerspectiveCamera, Points, PointsMaterial, Quaternion, Raycaster, Scene, ShaderMaterial, SphereGeometry, Spherical, Vector2, Vector3,
   WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import type { AtlasKind, AtlasMode, AtlasRelation } from './contract.ts';
+import type { AtlasImaCount, AtlasKind, AtlasMode, AtlasRelation } from './contract.ts';
 import { globeRadius, zoomIntent } from './layout.ts';
 import type { AtlasLayout, ScenePoint, Vec3 } from './layout.ts';
 
@@ -18,7 +18,7 @@ const ink = {
 const tint = { chemical: '#daba73', structural: '#73cff0', other: '#af9dd7' };
 const homeUnit = 13.8;
 const viewVector = new Vector3(0, 0.08, 1).normalize();
-const zero = new Vector3();
+const mapViewVector = new Vector3(0, 1.38, 1).normalize();
 
 function lineMesh(lines: [Vec3, Vec3][], color: string, opacity: number) {
   const geometry = new BufferGeometry();
@@ -167,6 +167,13 @@ export function createScene(surface: HTMLElement, callbacks: SceneCallbacks) {
   const sight = new Vector3();
   const rotation = new Quaternion();
   const unrotated = new Quaternion();
+  const homeTarget = new Vector3();
+  const ray = new Raycaster();
+  const pointer = new Vector2();
+  let tiles: InstancedMesh<BoxGeometry, MeshStandardMaterial> | undefined;
+  let tilePoints: RenderPoint[] = [];
+  let imaCounts: ReadonlyMap<string, AtlasImaCount> | undefined;
+  let mapExtent: AtlasLayout['mapExtent'];
   let points: RenderPoint[] = [];
   let selected: string | null = null;
   let mode: AtlasMode | undefined;
@@ -207,17 +214,21 @@ export function createScene(surface: HTMLElement, callbacks: SceneCallbacks) {
   }
 
   function placeLabels() {
-    const priority = (point: RenderPoint) => point.node.id === selected ? 0 : point.role === 'scope' ? 1 : 2;
+    const priority = (point: RenderPoint) => point.node.id === selected ? 0 : point.role === 'scope' ? 1
+      : imaCounts?.has(point.node.id) ? 2 : 3;
+    const horizontalGap = mode === 'map' ? (width < 560 ? 66 : 95) : 98;
     const shown: RenderPoint[] = [];
     for (const point of [...points].sort((a, b) => priority(a) - priority(b))) {
       if (!point.label) continue;
       const labelX = Math.max(42, Math.min(width - 42, point.x));
       const labelY = Math.max(10, Math.min(height - 43, point.y));
       const open = point.onscreen && (priority(point) < 2 || shown.length < 12
-        && !shown.some(other => Math.abs(other.x - point.x) < 98 && Math.abs(other.y - point.y) < 40));
+        && !shown.some(other => Math.abs(other.x - point.x) < horizontalGap && Math.abs(other.y - point.y) < 40));
+      const badge = point.onscreen && !open && Boolean(imaCounts?.has(point.node.id));
       point.label.dataset.visible = String(open);
-      if (open) {
-        shown.push(point);
+      point.label.dataset.badgeOnly = String(badge);
+      if (open || badge) {
+        if (open) shown.push(point);
         point.label.style.setProperty('--ma-x', labelX.toFixed(1) + 'px');
         point.label.style.setProperty('--ma-y', labelY.toFixed(1) + 'px');
       }
@@ -262,6 +273,53 @@ export function createScene(surface: HTMLElement, callbacks: SceneCallbacks) {
     return nearest;
   }
 
+  function cellAt(x: number, y: number) {
+    if (!tiles) return undefined;
+    camera.updateMatrixWorld();
+    ray.setFromCamera(pointer.set(x / width * 2 - 1, 1 - y / height * 2), camera);
+    const hit = ray.intersectObject(tiles, false)[0]?.instanceId;
+    return hit === undefined ? undefined : tilePoints[hit];
+  }
+
+  function colourCells() {
+    if (!tiles) return;
+    for (const [index, point] of tilePoints.entries()) {
+      const count = imaCounts?.get(point.node.id);
+      const tone = count?.member ? '#31c4df' : count ? '#2b91a9'
+        : imaCounts ? '#253549'
+          : point.node.id === selected ? '#746143'
+            : point.node.kind === 'unplaced' ? '#37475a' : point.node.childCount ? '#34566c' : '#3c5267';
+      tiles.setColorAt(index, new Color(tone));
+    }
+    if (tiles.instanceColor) tiles.instanceColor.needsUpdate = true;
+  }
+
+  function drawCells() {
+    tilePoints = points.filter(point => point.cell);
+    tiles = undefined;
+    if (tilePoints.length === 0) return;
+    const mesh = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial({
+      roughness: 0.55, metalness: 0.15,
+    }), tilePoints.length);
+    const model = new Object3D();
+    const outlines: [Vec3, Vec3][] = [];
+    for (const [index, point] of tilePoints.entries()) {
+      const { width, depth, height } = point.cell!;
+      const [x, , z] = point.position;
+      model.position.set(x, height / 2, z);
+      model.scale.set(width, height, depth);
+      model.updateMatrix();
+      mesh.setMatrixAt(index, model.matrix);
+      const top = height + 0.006;
+      const corners: Vec3[] = [[x - width / 2, top, z - depth / 2], [x + width / 2, top, z - depth / 2],
+        [x + width / 2, top, z + depth / 2], [x - width / 2, top, z + depth / 2]];
+      corners.forEach((corner, i) => outlines.push([corner, corners[(i + 1) % 4]!]));
+    }
+    tiles = mesh;
+    colourCells();
+    graph.add(mesh, lineMesh(outlines, '#739ab4', 0.44));
+  }
+
   function cameraChanged() {
     invalidate();
     const distance = camera.position.distanceTo(controls.target);
@@ -291,7 +349,8 @@ export function createScene(surface: HTMLElement, callbacks: SceneCallbacks) {
   function trackWheel(event: WheelEvent) {
     aim = cursorAt(event);
     project();
-    aimedId = closest(...aim, Math.min(width, height) * 0.24, true)?.node.id || null;
+    const cell = cellAt(...aim);
+    aimedId = cell?.role === 'child' ? cell.node.id : closest(...aim, Math.min(width, height) * 0.24, true)?.node.id || null;
   }
   const zoomBy = (scale: number) => {
     if (flight) return;
@@ -321,7 +380,7 @@ export function createScene(surface: HTMLElement, callbacks: SceneCallbacks) {
     pointerStart = null;
     if (event.pointerId !== id || Math.hypot(event.clientX - x, event.clientY - y) > 5 || flight) return;
     const [localX, localY] = cursorAt(event);
-    const hit = closest(localX, localY, event.pointerType === 'touch' ? 24 : 16, false);
+    const hit = cellAt(localX, localY) || closest(localX, localY, event.pointerType === 'touch' ? 24 : 16, false);
     if (hit) callbacks.onPick(hit.node.id);
   };
   const lost = (event: Event) => { event.preventDefault(); callbacks.onFailure(); };
@@ -339,7 +398,11 @@ export function createScene(surface: HTMLElement, callbacks: SceneCallbacks) {
     height = Math.max(size.height, 1);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
-    const next = homeUnit * Math.max(1, Math.min(1.85, 0.9 / camera.aspect));
+    const tangent = Math.tan(camera.fov * Math.PI / 360);
+    const next = mapExtent
+      ? Math.max(8.8, mapExtent.width / (2 * tangent * camera.aspect * 0.83),
+        mapExtent.depth * mapViewVector.y / (2 * tangent * 0.73)) + mapExtent.depth * mapViewVector.z / 2
+      : homeUnit * Math.max(1, Math.min(1.85, 0.9 / camera.aspect));
     const scale = next / homeDistance;
     homeDistance = next;
     zoomBaseline *= scale;
@@ -368,9 +431,10 @@ export function createScene(surface: HTMLElement, callbacks: SceneCallbacks) {
 
   function focus(animate: boolean, overview = false) {
     const point = selected && !overview ? points.find(candidate => candidate.node.id === selected) : undefined;
-    const target = point?.world.clone() || zero.clone();
-    const direction = mode === 'globe' && point ? target.clone().normalize() : viewVector;
-    const distance = homeDistance * (point ? point.role === 'scope' ? 0.88 : 0.78 : 1);
+    const focusOnCell = point && !(mode === 'map' && point.role === 'scope');
+    const target = focusOnCell ? point.world.clone() : homeTarget.clone();
+    const direction = mode === 'globe' && point ? target.clone().normalize() : mode === 'map' ? mapViewVector : viewVector;
+    const distance = homeDistance * (focusOnCell ? point.role === 'scope' ? 0.88 : 0.78 : 1);
     const to = direction.clone().multiplyScalar(distance).add(target);
     if (animate && !reducedMotion.matches && !to.equals(camera.position)) {
       const offset = camera.position.clone().sub(controls.target);
@@ -405,19 +469,26 @@ export function createScene(surface: HTMLElement, callbacks: SceneCallbacks) {
       aim = null;
       aimedId = null;
       selected = id;
-      if (mode !== nextMode) {
+      const switchMode = mode !== nextMode;
+      const resizeMap = mapExtent?.width !== layout.mapExtent?.width || mapExtent?.depth !== layout.mapExtent?.depth;
+      mapExtent = layout.mapExtent;
+      if (switchMode) {
         dispose(guide);
         if (nextMode === 'globe') guide.add(globeGuide());
         if (nextMode === 'universe') guide.add(universeGuide());
-        stars.visible = nextMode !== 'globe';
+        stars.visible = nextMode === 'tree' || nextMode === 'universe';
         mode = nextMode;
+        controls.maxPolarAngle = mode === 'map' ? Math.PI * 0.46 : Math.PI;
       }
+      if (switchMode || resizeMap) resize();
+      homeTarget.set(...(layout.home || [0, 0, 0]));
       dispose(graph);
-      graph.add(lineMesh(layout.lines, nextMode === 'tree' ? '#73a5c5' : '#819cc1', 0.52));
+      if (layout.lines.length) graph.add(lineMesh(layout.lines, nextMode === 'tree' ? '#73a5c5' : '#819cc1', 0.52));
       points = layout.points.map(point => ({
         ...point, world: new Vector3(...point.position), x: 0, y: 0, onscreen: false,
         label: labels.get(point.node.id) || null,
       }));
+      drawCells();
       if (points.length) {
         const markers = new InstancedMesh(new OctahedronGeometry(1, 0), new MeshStandardMaterial({ roughness: 0.46, metalness: 0.13 }), points.length);
         const model = new Object3D();
@@ -436,11 +507,16 @@ export function createScene(surface: HTMLElement, callbacks: SceneCallbacks) {
       if (first || flightChange) focus(!first);
       else invalidate();
     },
+    setImaCoverage(counts: ReadonlyMap<string, AtlasImaCount> | undefined) {
+      imaCounts = counts;
+      colourCells();
+      invalidate();
+    },
     setRelations(relations: AtlasRelation[]) {
       dispose(systems);
       const from = points.find(point => point.node.id === selected)?.world;
       if (!from || !relations.length) { invalidate(); return; }
-      const normal = mode === 'globe' ? from.clone().normalize() : new Vector3(0, 0, 1);
+      const normal = mode === 'globe' ? from.clone().normalize() : mode === 'map' ? new Vector3(0, 1, 0) : new Vector3(0, 0, 1);
       const along = new Vector3(0, 1, 0).cross(normal).normalize();
       if (along.lengthSq() < 0.001) along.set(1, 0, 0);
       const across = normal.clone().cross(along).normalize();

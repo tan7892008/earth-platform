@@ -75,6 +75,7 @@
 
 .ma-toolbar, .ma-breadcrumbs, .ma-workspace, .ma-initial, .ma-alert { max-width: 1570px; margin-inline: auto; }
 .ma-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 15px; margin-block: 17px 8px; }
+.ma-view-tools { display: flex; min-width: 0; align-items: center; justify-content: end; gap: 10px; }
 .ma-modes { display: flex; align-items: center; gap: 3px; padding: 4px; border: 1px solid var(--ma-edge); border-radius: 12px; background: #0a1928; }
 .ma-modes button {
   display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px;
@@ -91,6 +92,50 @@
   min-width: 0; max-width: 100%; padding: 0 11px; min-height: 44px; font-size: 13px;
   background: #122439; border: 1px solid #3f576d; border-radius: 9px; color: var(--ma-text);
 }
+.ma-ima-tool {
+  --ma-ima: #80e1ef;
+  position: relative; z-index: 3; min-width: 0;
+}
+.ma-ima-control { display: flex; align-items: center; gap: 3px; min-width: 0; }
+.ma-ima-trigger, .ma-ima-clear {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 44px; border: 1px solid #456279; background: #142a3d; border-radius: 9px; padding: 0 11px;
+}
+.ma-ima-trigger { min-width: 0; max-width: min(230px, 22vw); white-space: nowrap; }
+.ma-ima-trigger span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.ma-ima-trigger[data-group-selected="true"] { border-color: #548d97; background: #173747; color: #d6f8fb; }
+.ma-ima-clear { flex: 0 0 44px; padding: 0; color: #c5dbeb; }
+.ma-ima-clear svg { width: 15px; height: 15px; }
+.ma-ima-symbol {
+  width: 9px; height: 9px; flex: 0 0 9px; transform: rotate(45deg); border-radius: 1px;
+  background: var(--ma-ima); box-shadow: 0 0 8px #70dff34d;
+}
+.ma-ima-status {
+  position: absolute; inset: calc(100% + 2px) 0 auto; text-align: end;
+  color: #b0cadb; font-size: 10px; white-space: nowrap;
+}
+.ma-ima-popup {
+  position: absolute; inset: calc(100% + 8px) 0 auto auto; width: 335px; max-width: calc(100vw - 28px);
+  border: 1px solid #456279; border-radius: 12px; padding: 7px; background: #112638;
+  box-shadow: 0 14px 35px #030812bd;
+}
+.ma-ima-input {
+  display: flex; align-items: center; gap: 8px; min-height: 43px; padding: 0 9px;
+  border: 1px solid #456279; border-radius: 7px; color: #a7c6d9; background: #0f2032;
+}
+.ma-ima-input input { width: 100%; min-width: 0; font-size: 13px; border: none; background: none; color: var(--ma-text); outline: none; }
+.ma-ima-input:focus-within { border-color: #b6cfde; }
+.ma-ima-input input:focus-visible { outline: none; }
+.ma-ima-options { max-height: min(340px, 46svh); overflow: auto; padding-top: 4px !important; }
+.ma-ima-options button {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 44px;
+  text-align: start; background: none; border: 0; border-radius: 7px; padding: 6px 8px;
+}
+.ma-ima-options button:is(:hover, [aria-pressed="true"]) { background: #254459; }
+.ma-ima-options small { display: block; color: var(--ma-muted); font-size: 11px; }
+.ma-ima-options button > span:first-child { overflow-wrap: anywhere; }
+.ma-ima-options button > span:last-child { color: var(--ma-ima); font-size: 12px; }
+.ma-ima-popup p { padding: 7px 9px; color: var(--ma-muted); font-size: 12px; }
 .ma-breadcrumbs { overflow: auto hidden; scrollbar-width: thin; padding: 1px 3px 3px; }
 .ma-breadcrumbs ol { display: flex; gap: 1px; align-items: center; min-width: max-content; }
 .ma-breadcrumbs li { display: flex; align-items: center; gap: 1px; }
@@ -110,6 +155,7 @@
 }
 .ma-stage[data-mode="tree"] { background: radial-gradient(ellipse at 50% 40%, #193b4e, #081725 63%); }
 .ma-stage[data-mode="universe"] { background: radial-gradient(ellipse at 53% 48%, #242f56, #0a142b 58%, #080f1c); }
+.ma-stage[data-mode="map"] { background: radial-gradient(ellipse at 50% 45%, #203d51, #0b1c2d 52%, #071320 82%); }
 .ma-view, .ma-node-layer { position: absolute; inset: 0; }
 .ma-view canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
 .ma-view canvas:active { cursor: grabbing; }
@@ -135,6 +181,21 @@
 }
 .ma-node[data-active="true"] .ma-node-name > span { color: #efc783; }
 .ma-node[data-scope="true"] { z-index: 1; }
+.ma-node[data-ima-count]:not([data-ima-count="0"]) .ma-node-name {
+  color: #e4fcff; border-color: #6bc8d8; background: #103242;
+}
+.ma-root .ma-node[data-ima-count]:not([data-ima-count="0"]) .ma-node-hit { background: #82e1ef; }
+.ma-node-ima, .ma-ima-amount {
+  border-radius: 4px; padding: 0 4px; min-width: 15px; text-align: center;
+  font-size: 10px; line-height: 1.45; color: #092b3a; background: #98e9f2; font-variant-numeric: tabular-nums;
+}
+.ma-node-ima { position: absolute; inset: auto -8px -4px auto; font-size: 10px; }
+.ma-node[data-badge-only="true"] {
+  visibility: visible; pointer-events: auto; display: grid; place-items: center;
+  min-width: 34px; min-height: 34px; padding: 0; transform: translate(-50%, -50%);
+}
+.ma-node[data-badge-only="true"] :is(.ma-node-hit, .ma-node-name) { display: none; }
+.ma-node[data-badge-only="true"] .ma-node-ima { position: static; }
 .ma-camera {
   position: absolute; inset: auto 13px 14px auto; display: grid; gap: 1px;
   padding: 3px; border: 1px solid #44617a; border-radius: 12px; background: #102436f0;
@@ -186,6 +247,18 @@
 .ma-facts { display: grid; grid-template-columns: auto 1fr; gap: 7px 10px; margin-block-start: 10px !important; color: #c2d3e4; }
 .ma-facts dt { color: var(--ma-muted); }
 .ma-facts dd { margin: 0; overflow-wrap: anywhere; }
+.ma-addresses {
+  margin-top: 11px; border-top: 1px solid #2f4658; padding-top: 6px; font-size: 11px;
+}
+.ma-addresses dl { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 6px 8px; }
+.ma-addresses dt { color: #a8bfd2; padding-block: 3px; }
+.ma-addresses dd { margin: 0; padding-block: 3px; color: #dcebf3; overflow-wrap: anywhere; }
+.ma-group-path { display: grid; gap: 3px; }
+.ma-group-path button {
+  text-align: start; min-height: 30px; max-width: 100%; padding: 2px 6px; border: 1px solid #3a596b;
+  border-radius: 5px; background: #182f41; overflow-wrap: anywhere;
+}
+.ma-group-path button[aria-pressed="true"] { border-color: #73cedd; color: #ebfbfd; background: #1a4451; }
 .ma-review, .ma-muted { color: var(--ma-muted); font-size: 12px; margin-block-start: 8px !important; overflow-wrap: anywhere; }
 .ma-review { color: #e6c888; }
 .ma-detail-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-block-start: 12px; }
@@ -210,6 +283,9 @@
   text-align: start; border: 1px solid transparent; border-radius: 8px; background: #28465b39;
 }
 .ma-entry:hover, .ma-entry:is([aria-current="true"], [aria-expanded="true"]) { background: #29465c; border-color: #375b73; }
+.ma-root .ma-entry[data-ima-count] .ma-entry-marker { background: #81ddec; }
+.ma-entry[data-ima-count] { border-color: #457d8b; background: #1b3b4b; }
+.ma-area-count { display: flex; justify-content: space-between; gap: 8px; color: #9bdeea; font-size: 11px; margin: 0 2px 7px !important; }
 .ma-entry > svg { flex: 0 0 14px; width: 14px; height: 14px; color: #92b7d0; }
 .ma-entry-label { flex: 1; min-width: 0; font-size: 12px; line-height: 1.24; overflow-wrap: anywhere; }
 .ma-entry-label small { display: block; color: #a5bccd; font-size: 10px; margin-top: 3px; }
@@ -218,6 +294,7 @@
 .ma-pager button:first-child svg { transform: rotate(180deg); }
 
 @container mineralia (max-width: 840px) {
+  .ma-toolbar { flex-wrap: wrap; }
   .ma-workspace { grid-template-columns: minmax(0, 1fr); }
   .ma-stage { height: clamp(365px, 59svh, 570px); }
   .ma-panel { height: auto; padding: 13px; }
@@ -234,6 +311,10 @@
   .ma-modes { flex: 1 1 100%; }
   .ma-modes button { flex: 1; font-size: 12px; gap: 5px; padding-inline: 5px; }
   .ma-modes button svg { width: 15px; height: 15px; }
+  .ma-view-tools { flex: 1 1 100%; display: grid; gap: 6px; }
+  .ma-ima-trigger { max-width: none; flex: 1; justify-content: start; }
+  .ma-ima-status { position: static; display: block; text-align: start; padding-block-start: 1px; }
+  .ma-ima-popup { inset-inline: 0; width: 100%; }
   .ma-classification { flex: 1; justify-content: space-between; }
   .ma-stage { height: clamp(340px, 49svh, 480px); }
   .ma-breadcrumbs button { min-height: 44px; }
@@ -241,4 +322,10 @@
   .ma-camera { inset: auto 8px 9px auto; }
   .ma-node { max-width: 14ch; }
   .ma-node-name { font-size: 10px; padding-inline: 4px; }
+  .ma-group-path button { min-height: 44px; }
+}
+
+@container mineralia (max-width: 370px) {
+  .ma-modes button svg { display: none; }
+  .ma-node-name { max-width: 12ch; }
 }

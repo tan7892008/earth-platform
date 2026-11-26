@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AtlasLocale, AtlasMode, AtlasNode, AtlasRelation } from './contract.ts';
+import type { AtlasImaCount, AtlasLocale, AtlasMode, AtlasNode, AtlasRelation } from './contract.ts';
 import { atlasCopy, kindCopy } from './copy.ts';
 import { Icon } from './Icons.tsx';
 import { layoutAtlas } from './layout.ts';
 import type { SceneController } from './scene.ts';
 
-export function AtlasCanvas({ locale, mode, entries, scope, focusId, viewKey, canGoUp, busy, relations, onPick, onUp, onInspect }: {
+export function AtlasCanvas({ locale, mode, entries, scope, focusId, viewKey, canGoUp, busy, relations, imaCounts, onPick, onUp, onInspect }: {
   locale: AtlasLocale; mode: AtlasMode; entries: AtlasNode[]; scope: AtlasNode[];
   focusId: string | null; viewKey: string; canGoUp: boolean; busy: boolean;
+  imaCounts?: ReadonlyMap<string, AtlasImaCount>;
   relations: AtlasRelation[]; onPick: (id: string) => void; onUp: () => void; onInspect: () => void;
 }) {
   const copy = atlasCopy[locale];
+  const numbers = new Intl.NumberFormat(locale);
   const stage = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
   const scene = useRef<SceneController | null>(null);
@@ -54,8 +56,9 @@ export function AtlasCanvas({ locale, mode, entries, scope, focusId, viewKey, ca
     if (fly && stage.current) stage.current.dataset.flying = '';
     previousFlight.current = flightKey;
     scene.current?.setLayout(layout, mode, focusId, canGoUp, labelMap.current, fly);
-    scene.current?.setRelations(relations);
-  }, [status, mode, viewKey, layout, focusId, canGoUp, relations]);
+  }, [status, mode, viewKey, layout, focusId, canGoUp]);
+  useEffect(() => { if (status === 'ready') scene.current?.setRelations(relations); }, [status, layout, relations]);
+  useEffect(() => { if (status === 'ready') scene.current?.setImaCoverage(imaCounts); }, [status, imaCounts]);
   useEffect(() => { if (!busy) scene.current?.unlockZoom(); }, [busy]);
 
   const arrows = { ArrowLeft: 0.14, ArrowRight: -0.14, ArrowUp: -0.11, ArrowDown: 0.11 };
@@ -76,17 +79,25 @@ export function AtlasCanvas({ locale, mode, entries, scope, focusId, viewKey, ca
       }} />
     {status === 'ready' && <>
       <div className="ma-node-layer" aria-label={copy.browse}>
-        {layout.points.map(({ node, role }) => <button key={node.id} type="button"
-          className="ma-node" data-node-id={node.id} data-kind={node.kind} data-active={node.id === focusId} data-scope={role === 'scope'}
-          aria-label={node.name + ', ' + kindCopy[locale][node.kind]} title={node.name} tabIndex={-1}
-          ref={element => {
-            if (element) labelMap.current.set(node.id, element);
-            else labelMap.current.delete(node.id);
-          }}
-          onClick={() => onPick(node.id)}>
-          <span className="ma-node-hit" aria-hidden="true" />
-          <span className="ma-node-name">{node.code && !carriesCode(node) && <span>{node.code} · </span>}{node.name}</span>
-        </button>)}
+        {layout.points.map(({ node, role }) => {
+          const count = imaCounts?.get(node.id);
+          const amount = count ? numbers.format(count.count) : '';
+          const membership = count?.member ? copy.imaMember : count ? copy.imaMembers + ' ' + amount : '';
+          return <button key={node.id} type="button"
+            className="ma-node" data-node-id={node.id} data-kind={node.kind} data-active={node.id === focusId} data-scope={role === 'scope'}
+            data-ima-count={imaCounts ? count?.count || 0 : undefined} data-ima-member={count?.member || undefined}
+            aria-label={node.name + ', ' + kindCopy[locale][node.kind] + (membership ? ', ' + membership : '')}
+            title={node.name} tabIndex={-1}
+            ref={element => {
+              if (element) labelMap.current.set(node.id, element);
+              else labelMap.current.delete(node.id);
+            }}
+            onClick={() => onPick(node.id)}>
+            <span className="ma-node-hit" aria-hidden="true" />
+            <span className="ma-node-name">{node.code && !carriesCode(node) && <span>{node.code} · </span>}{node.name}</span>
+            {count && <span className="ma-node-ima" aria-hidden="true">{amount}</span>}
+          </button>;
+        })}
       </div>
       <div className="ma-camera" role="group" aria-label={copy.zoom}>
         <button type="button" title={copy.zoomIn} aria-label={copy.zoomIn} onClick={() => scene.current?.zoom('in')}><Icon name="plus" /></button>

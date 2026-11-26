@@ -3,6 +3,7 @@
   "generatedAt": "2026-11-26T08:00:00Z",
   "nodes": [
     {"id":"class-a","kind":"class","names":{"de":"Testklasse","ru":"Тестовый класс","en":"Test class"},"code":"1","parents":[]},
+    {"id":"class-b","kind":"class","names":{"de":"Zweite Klasse","ru":"Второй класс","en":"Second class"},"code":"2","parents":[]},
     {"id":"division-a","kind":"division","names":{"de":"Testabteilung","ru":"Тестовый раздел","en":"Test division"},"code":"1.A","parents":["class-a"]},
     {"id":"subdivision-a","kind":"subdivision","names":{"de":"Testunterabteilung","ru":"Тестовый подраздел","en":"Test subdivision"},"code":"1.AA","parents":["division-a"]},
     {"id":"supergroup-a","kind":"supergroup","names":{"de":"Testsupergruppe","ru":"Тестовая супергруппа","en":"Test supergroup"},"parents":[]},
@@ -13,6 +14,7 @@
   "minerals": [
     {"id":"exampleite","slug":"exampleite","kind":"mineral","names":{"de":"Beispielit","ru":"Примерит","en":"Exampleite"},"aliases":["Exámple Stone"],"strunzCode":"1.AA.01","strunzIds":["class-a","division-a","subdivision-a"],"groupIds":["subgroup-a"],"systemIds":["series-a"],"baseIds":[]},
     {"id":"sampleite","slug":"sampleite","kind":"mineral","names":{"de":"Musterit","ru":"Образцит","en":"Sampleite"},"strunzIds":[],"groupIds":[],"systemIds":["series-a"],"baseIds":[]},
+    {"id":"crossite","slug":"crossite","kind":"mineral","names":{"de":"Kreuzit","ru":"Перекрёстит","en":"Crossite"},"strunzIds":["class-b"],"groupIds":["subgroup-a","supergroup-a"],"systemIds":[],"baseIds":[]},
     {"id":"example-variety","slug":"example-variety","kind":"variety","names":{"de":"Beispiel-Varietät","ru":"Тестовая разновидность","en":"Example variety"},"strunzIds":[],"groupIds":[],"systemIds":[],"baseIds":["exampleite"]}
   ],
   "pending": [

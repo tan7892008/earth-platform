@@ -1,15 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AtlasContext, AtlasDataProvider, AtlasDetail, AtlasHit, AtlasLocale, AtlasPage, AtlasRelation } from './contract.ts';
+import type { ReactNode } from 'react';
+import type { AtlasContext, AtlasDataProvider, AtlasDetail, AtlasHit, AtlasImaCount, AtlasLocale, AtlasPage, AtlasRelation } from './contract.ts';
 import { atlasCopy, kindCopy, relationName } from './copy.ts';
 import { Icon } from './Icons.tsx';
 
-export function EntryRow({ entry, locale, onClick, current }: {
-  entry: AtlasHit; locale: AtlasLocale; onClick: () => void; current?: boolean;
+export function EntryRow({ entry, locale, onClick, current, ima }: {
+  entry: AtlasHit; locale: AtlasLocale; onClick: () => void; current?: boolean; ima?: AtlasImaCount;
 }) {
+  const copy = atlasCopy[locale];
+  const count = ima ? new Intl.NumberFormat(locale).format(ima.count) : '';
   return <li>
-    <button type="button" className="ma-entry" data-kind={entry.kind} onClick={onClick} aria-current={current ? 'true' : undefined}>
+    <button type="button" className="ma-entry" data-kind={entry.kind} onClick={onClick} aria-current={current ? 'true' : undefined}
+      data-ima-count={ima?.count} data-ima-member={ima?.member || undefined}>
       <span className="ma-entry-marker" aria-hidden="true" />
       <span className="ma-entry-label">{entry.name}<small>{kindCopy[locale][entry.kind]}{entry.code && ' · ' + entry.code}</small></span>
+      {ima && <span className="ma-ima-amount" aria-label={ima.member ? copy.imaMember : copy.imaMembers + ' ' + count}>{count}</span>}
       <Icon name="arrow" />
     </button>
   </li>;
@@ -45,10 +50,11 @@ function urlFor(value?: string) {
   return undefined;
 }
 
-export function DetailCard({ entry, locale, detail, failed, canShowRelations, relationsOpen, toggleRelations, viewer, toggleViewer }: {
+export function DetailCard({ entry, locale, detail, failed, canShowRelations, relationsOpen, toggleRelations, viewer, toggleViewer, addresses }: {
   entry: AtlasHit; locale: AtlasLocale; detail: AtlasDetail | null | undefined; failed: boolean;
   canShowRelations: boolean; relationsOpen: boolean; toggleRelations: () => void;
   viewer: boolean; toggleViewer: () => void;
+  addresses?: ReactNode;
 }) {
   const copy = atlasCopy[locale];
   const viewerRoot = useRef<HTMLDivElement>(null);
@@ -66,6 +72,7 @@ export function DetailCard({ entry, locale, detail, failed, canShowRelations, re
     {entry.kind === 'unplaced' && <p className="ma-muted">{copy.noPosition}</p>}
     {detail?.formula && <dl className="ma-facts"><dt>{copy.formula}</dt><dd>{detail.formula}</dd></dl>}
     {detail?.reviewState && <p className="ma-review">{copy.statuses[detail.reviewState]}</p>}
+    {addresses}
     {photo && detail?.photo && <figure className="ma-photo">
       <img src={photo} alt={detail.photo.alt || copy.photo} loading="lazy" referrerPolicy="no-referrer" />
       <figcaption>{detail.photo.credit}</figcaption>
